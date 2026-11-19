@@ -1,0 +1,8 @@
+node_modules/
+src/vendor/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+out/
+tests/*.png
+*.log

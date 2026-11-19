@@ -1,0 +1,77 @@
+# NiSH PDF Viewer
+
+A minimalist PDF reader, presenter and sheet music viewer for Windows. Fast, fully offline, and safe for your files: the original PDF is never changed.
+
+## Install
+
+Download from the latest release:
+
+- **NiSH-PDF-Viewer-Setup.exe**: installs for your user only, so no admin rights are needed. It also lists NiSH PDF Viewer as an app that can open `.pdf` and `.nishpdf` files. Recommended if you want it as your default PDF viewer.
+- **NiSH-PDF-Viewer-portable.exe**: runs as is, without installing. Windows won't offer it under "Open with" automatically.
+
+### Make it your default PDF viewer
+
+1. Install with the Setup file.
+2. Right-click any PDF, choose **Open with**, then **Choose another app**.
+3. Pick **NiSH PDF Viewer**, tick **Always use this app**, and click **OK**.
+
+Windows doesn't let apps make themselves the default, so this one click is always yours to make. On work computers, IT policy can override it.
+
+## What it does
+
+- **Reading:** pages draw only when they come into view, so 500-page files open as fast as 5-page ones. Find searches the whole document.
+- **Remembered page:** a PDF with more than 22 pages reopens where you left off. Zoom and sheet reader are never remembered.
+- **Sheet reader (M):** a two-page spread with staggered half-page turns, left to right.
+- **Scribble (S):** pen, highlighter and eraser on a separate layer.
+- **Audio stamps:** pin an audio file to a spot on a page. Click the speaker for play/pause, restart and 80% or 100% speed. Drag it to move it.
+- **Presenting:** laser pointer on Space (hold, or tap to toggle), plus the Shift+drag zoom loupe and Ctrl+C magnifier copy.
+- **Sidebar (Ctrl+B):** open files you can reorder by dragging the handle, the PDF's bookmarks, and recent files. It opens by itself when you open a second PDF.
+- **Appearance:** Light, Night and Dark (dark inverts the page), Candlelight, and Reduce contrast.
+- **Change bindings (Ctrl+,):** every shortcut can be changed.
+- **Metronome:** in the bottom-right corner.
+
+## Your notes live in the NiSH library
+
+Scribbles, audio stamps, tags and the remembered page are saved in one companion file per PDF, `<fingerprint>.nishpdf`, in:
+
+```
+%APPDATA%\com.nish.pdfviewer\library\
+```
+
+Each PDF is recognised by a fingerprint of its contents (SHA-256), so your notes follow the file when you rename or move it. If the PDF itself is edited, the notes for its old path are carried over.
+
+Two ways to take your work elsewhere, both in the menu under the file name:
+
+- **Export PDF with scribbles:** a normal PDF copy with your scribbles drawn in, for other apps and people.
+- **Export NiSH bundle:** one `.nishpdf` file that holds the PDF, your notes and the audio. Double-click it on another PC to import everything.
+
+## Build
+
+The GitHub workflow builds both files on every push and attaches them to a release when you push a `v*` tag.
+
+To build locally (Windows, Node 22, Rust stable):
+
+```
+npm install
+npm run vendor
+npx tauri icon assets/app-icon.png
+npx tauri build
+```
+
+`npm run vendor` copies pdf.js and pdf-lib into `src/vendor`, so the app never loads anything from the internet.
+
+### Test the interface in a browser
+
+The interface also runs in a normal browser, with an in-memory stand-in for the Windows side:
+
+```
+npm run vendor
+python -m http.server 8123
+# open http://127.0.0.1:8123/src/index.html?open=/test-fixtures/etude-48.pdf
+```
+
+`tests/` has Playwright checks for every feature (`npm i -D playwright`, then `node tests/ui.cjs`).
+
+## Built with
+
+Tauri 2, pdf.js, pdf-lib and the Inter typeface. See THIRD_PARTY_NOTICES.md.

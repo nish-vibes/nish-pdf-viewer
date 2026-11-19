@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NiSH PDF Viewer</title>
+  <link rel="icon" href="data:," />
+  <script src="js/early.js"></script>
+  <link rel="stylesheet" href="styles/app.css" />
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <!-- 8% contrast clip filter (kept off-screen, not display:none, so url(#…) works) -->
+  <svg aria-hidden="true" class="svg-defs">
+    <defs>
+      <filter id="reduce-contrast-8" color-interpolation-filters="sRGB">
+        <feComponentTransfer>
+          <feFuncR id="rc-func-r" type="table" tableValues="0.08 0.92" />
+          <feFuncG id="rc-func-g" type="table" tableValues="0.08 0.92" />
+          <feFuncB id="rc-func-b" type="table" tableValues="0.08 0.92" />
+        </feComponentTransfer>
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- ===================== HEADER (reveals in the top 96 px) ===================== -->
+  <header id="top-hud-wrap" aria-label="Document controls">
+    <div id="top-hud-bar" class="chrome-card">
+      <button id="btn-sidebar" class="btn" type="button" aria-label="Show sidebar" aria-pressed="false" data-tip="Sidebar" data-action="sidebar">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg>
+      </button>
+      <button id="btn-file" class="btn btn-file" type="button" aria-haspopup="dialog" aria-expanded="false">
+        <span id="hud-doc-name">No file open</span>
+        <svg class="i muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+      </button>
+      <div class="sep"></div>
+      <button id="btn-sheet" class="btn" type="button" aria-pressed="false" data-action="sheetReader">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-1.8-1.3-4.3-2-7.5-2v13c3.2 0 5.7.7 7.5 2 1.8-1.3 4.3-2 7.5-2v-13c-3.2 0-5.7.7-7.5 2z"/><path d="M12 6.5v13"/></svg>
+        <span>Sheet reader</span>
+      </button>
+      <button id="btn-fit" class="btn" type="button" aria-label="Fit page" data-tip="Fit page" data-action="fit">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg>
+      </button>
+      <div class="sep"></div>
+      <button id="btn-scribble" class="btn" type="button" aria-pressed="false" data-action="scribble">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5a2 2 0 0 1 3 3L8 19z"/><path d="M14 7l3 3"/></svg>
+        <span>Scribble</span>
+      </button>
+      <button id="btn-stamp" class="btn" type="button" aria-label="Stamp audio on this page" data-tip="Stamp audio" data-action="stampAudio">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.5h3l4-3.5v12l-4-3.5H5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+      </button>
+      <div class="sep"></div>
+      <div id="mode-tabs" class="seg" role="tablist" aria-label="Appearance">
+        <button class="tab" role="tab" type="button" data-mode="light" aria-selected="false">Light</button>
+        <button class="tab" role="tab" type="button" data-mode="night" aria-selected="true">Night</button>
+        <button class="tab" role="tab" type="button" data-mode="dark" aria-selected="false">Dark</button>
+      </div>
+      <button id="btn-candle" class="btn" type="button" aria-label="Candlelight" aria-pressed="false" data-tip="Candlelight" data-action="candlelight">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c2.5 3 5 5.4 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2.2-4.8.3 1.6 1.1 2.6 2.3 3.1-.6-2.6-.1-5 .5-7.3z"/></svg>
+      </button>
+      <button id="btn-contrast" class="btn" type="button" aria-label="Reduce contrast" aria-pressed="false" data-tip="Reduce contrast" data-action="reduceContrast">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>
+      </button>
+      <div class="sep"></div>
+      <button id="btn-find" class="btn" type="button" aria-label="Find" data-tip="Find" data-action="find">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg>
+      </button>
+      <button id="btn-print" class="btn" type="button" aria-label="Print" data-tip="Print" data-action="print">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7" rx="1.5"/><path d="M7 14h10v6H7z"/></svg>
+      </button>
+    </div>
+
+    <!-- Find -->
+    <div id="find-bar" class="chrome-card hidden">
+      <label for="find-input" class="sr-only">Find in document</label>
+      <input id="find-input" class="inp" type="text" placeholder="Find in document" autocomplete="off" spellcheck="false" />
+      <span id="find-count" class="find-count">0 / 0</span>
+      <button id="find-prev" class="btn" type="button" aria-label="Previous match"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+      <button id="find-next" class="btn" type="button" aria-label="Next match"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button id="find-close" class="btn" type="button" aria-label="Close find"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </header>
+
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+
+  <!-- ===================== FILE DETAILS POPOVER ===================== -->
+  <div id="file-pop" class="pop hidden" role="dialog" aria-label="File details">
+    <div>
+      <div id="fp-name" class="fp-name"></div>
+      <div id="fp-info" class="caption"></div>
+    </div>
+    <div class="grid2">
+      <div class="fl"><label for="fp-composer">Composer</label><input id="fp-composer" class="inp" type="text" /></div>
+      <div class="fl"><label for="fp-key">Key</label><input id="fp-key" class="inp" type="text" /></div>
+    </div>
+    <div class="fl">
+      <span class="lbl">Tags</span>
+      <div id="fp-tags" class="tags"></div>
+      <label for="fp-tag-input" class="sr-only">Add tag</label>
+      <input id="fp-tag-input" class="inp" type="text" placeholder="Add a tag and press Enter" />
+    </div>
+    <div class="hr"></div>
+    <div class="menu">
+      <button class="mi" type="button" id="fp-export-pdf">Export PDF with scribbles</button>
+      <button class="mi" type="button" id="fp-export-bundle">Export NiSH bundle<span class="kbd-hint">.nishpdf</span></button>
+      <button class="mi" type="button" id="fp-reveal">Show in folder</button>
+      <button class="mi" type="button" id="fp-bindings">Change bindings<span class="kbd-hint" data-binding-hint="bindings"></span></button>
+    </div>
+    <div id="fp-status" class="caption fp-status">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      <span>Saved to your NiSH library</span>
+    </div>
+  </div>
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside id="sidebar" class="sidebar hidden" aria-label="Sidebar">
+    <div class="sb-scroll">
+      <div class="grp"><span>Open</span><span id="sb-open-count" class="tabnum">0</span></div>
+      <div id="sb-open" class="sb-list" role="list"></div>
+      <div id="sb-bm-wrap">
+        <div class="sb-hr"></div>
+        <div class="grp"><span>Bookmarks</span><span id="sb-bm-doc" class="grp-doc"></span></div>
+        <div id="sb-bookmarks" class="sb-list"></div>
+      </div>
+      <div class="sb-hr"></div>
+      <div class="grp"><span>Recent</span></div>
+      <div id="sb-recent" class="sb-list"></div>
+    </div>
+    <button id="sb-open-btn" class="btn sb-open-btn" type="button" data-action="open">
+      <span class="row-inline"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Open file</span>
+      <span class="kbd-hint" data-binding-hint="open"></span>
+    </button>
+  </aside>
+
+  <!-- ===================== WORKSPACE ===================== -->
+  <main id="viewport" tabindex="-1">
+    <div id="pages-stage">
+      <div id="pages-container"></div>
+      <div id="empty-state">
+        <svg class="i empty-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20.5H6V3.5z"/><path d="M14 3.5V8h4"/></svg>
+        <p class="empty-title">Drop a PDF anywhere or press <span data-binding-hint="open"></span></p>
+        <p class="caption">Hover the top edge for controls · Shift+drag for the zoom loupe · Space for the laser</p>
+        <button id="empty-open" class="btn btn-primary" type="button" data-action="open">Open file</button>
+        <div id="empty-recent" class="empty-recent"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Scribble tools -->
+  <div id="scribble-tools" class="chrome-card hidden" role="toolbar" aria-label="Scribble tools" aria-orientation="vertical">
+    <button class="btn" type="button" data-tool="pen" aria-label="Pen" aria-pressed="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5a2 2 0 0 1 3 3L8 19z"/><path d="M14 7l3 3"/></svg></button>
+    <button class="btn" type="button" data-tool="highlighter" aria-label="Highlighter" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l-3 5h5l1.5-2.5"/><path d="M9 15l8-11 3 2-6 11z"/></svg></button>
+    <button class="btn" type="button" data-tool="eraser" aria-label="Eraser" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h11"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 18H7z"/></svg></button>
+    <div class="hsep"></div>
+    <button class="btn swatch-btn" type="button" data-color="#D9443A" aria-label="Red ink" aria-pressed="true"><span class="swatch swatch-red"></span></button>
+    <button class="btn swatch-btn" type="button" data-color="#2F6FD0" aria-label="Blue ink" aria-pressed="false"><span class="swatch swatch-blue"></span></button>
+    <button class="btn swatch-btn" type="button" data-color="#3A3A3E" aria-label="Graphite" aria-pressed="false"><span class="swatch swatch-graphite"></span></button>
+    <div class="hsep"></div>
+    <button class="btn" type="button" id="scr-undo" aria-label="Undo stroke"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L5 11l4 4"/><path d="M5 11h9a5 5 0 0 1 0 10h-2"/></svg></button>
+    <button class="btn" type="button" id="scr-hide" aria-label="Hide scribbles" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9 6-.3.8-1.3 2.4-2.9 3.8M6.4 7.6C4.5 8.9 3.3 10.7 3 12c.5 1.5 4 6 9 6 1.5 0 2.8-.4 4-1"/></svg></button>
+    <button class="btn scr-done" type="button" id="scr-done">Done</button>
+  </div>
+
+  <!-- Bottom-right dock -->
+  <div id="bottom-right-dock">
+    <div id="laser-hud-tip" class="chrome-card" role="status" aria-live="polite">
+      <span class="laser-tip-dot" aria-hidden="true"></span>
+      <span>Laser on · press <span data-binding-hint="laser"></span> to turn off</span>
+    </div>
+    <button id="page-pill" class="chrome-card btn page-pill" type="button" aria-label="Current page. Click to go to a page">— / —</button>
+    <div id="page-input-wrap" class="chrome-card page-input hidden">
+      <label for="page-input" class="sr-only">Go to page</label>
+      <input id="page-input" class="inp" type="text" inputmode="numeric" autocomplete="off" />
+      <span id="page-input-total" class="muted-text"></span>
+    </div>
+    <div id="metronome-widget" class="chrome-card" aria-label="Metronome">
+      <div id="metro-drawer">
+        <div id="metro-dots" class="metro-dots" aria-hidden="true"></div>
+        <button id="metro-dec" class="btn round" type="button" aria-label="Slower"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+        <span id="metro-bpm-val" class="metro-bpm">90 BPM</span>
+        <button id="metro-inc" class="btn round" type="button" aria-label="Faster"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>
+        <button id="metro-tap" class="btn pill-btn soft" type="button">Tap</button>
+        <button id="metro-sig" class="btn pill-btn" type="button" aria-label="Time signature">4/4</button>
+      </div>
+      <button id="metro-play" class="btn round metro-play" type="button" aria-label="Start metronome" aria-pressed="false">
+        <svg class="i icon-idle" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20h10L14.3 5a1 1 0 0 0-1-.8h-2.6a1 1 0 0 0-1 .8z"/><path d="M12 16l5-8"/></svg>
+        <svg class="i icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Audio stamp popover -->
+  <div id="stamp-pop" class="pop hidden" role="dialog" aria-label="Audio stamp">
+    <div id="sp-name" class="sp-name"></div>
+    <div class="sp-row">
+      <button id="sp-play" class="btn btn-primary round sp-play" type="button" aria-label="Play">
+        <svg class="i icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></svg>
+        <svg class="i icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button id="sp-restart" class="btn" type="button" aria-label="Restart from the beginning"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
+      <div class="flex1"></div>
+      <div id="sp-speed" class="seg" role="radiogroup" aria-label="Playback speed">
+        <button class="tab" type="button" role="radio" data-speed="0.8" aria-checked="false" aria-selected="false">80%</button>
+        <button class="tab" type="button" role="radio" data-speed="1" aria-checked="true" aria-selected="true">100%</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zoom loupe -->
+  <div id="zoom-popover" role="dialog" aria-label="Zoomed region">
+    <div id="zoom-popover-inner">
+      <div class="pdf-contrast-layer"><div class="pdf-dark-layer"><canvas id="zoom-popover-canvas"></canvas></div></div>
+      <div class="paper-texture-layer"></div>
+      <div id="zoom-popover-badge">
+        <span id="zoom-popover-mag">2.4x</span>
+        <button id="zoom-popover-close" type="button" aria-label="Close zoom loupe">&times;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Change bindings -->
+  <div id="bindings-backdrop" class="modal-backdrop hidden">
+    <div id="bindings-modal" class="pop modal" role="dialog" aria-modal="true" aria-labelledby="bindings-title">
+      <div class="modal-head">
+        <h2 id="bindings-title">Change bindings</h2>
+        <label for="bindings-search" class="sr-only">Search actions</label>
+        <input id="bindings-search" class="inp" type="text" placeholder="Search actions" autocomplete="off" />
+        <button id="bindings-close" class="btn" type="button" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="hr"></div>
+      <div id="bindings-list" class="bindings-list"></div>
+      <div class="hr"></div>
+      <div class="modal-foot">
+        <span class="caption flex1">Click a key to change it. Backspace removes it.</span>
+        <button id="bindings-reset" class="btn" type="button">Reset all</button>
+        <button id="bindings-done" class="btn btn-primary" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Password prompt -->
+  <div id="password-backdrop" class="modal-backdrop hidden">
+    <form id="password-modal" class="pop modal modal-small" role="dialog" aria-modal="true" aria-labelledby="password-title">
+      <h2 id="password-title">Password needed</h2>
+      <p id="password-text" class="caption"></p>
+      <label for="password-input" class="sr-only">Password</label>
+      <input id="password-input" class="inp" type="password" autocomplete="off" />
+      <div class="modal-foot">
+        <span class="flex1"></span>
+        <button id="password-cancel" class="btn" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Open</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Overlays -->
+  <div id="candlelight-overlay" aria-hidden="true"></div>
+  <div id="candlelight-tint" aria-hidden="true"></div>
+  <canvas id="laser-canvas" aria-hidden="true"></canvas>
+  <div id="copy-magnifier-lens" aria-hidden="true"><canvas id="copy-magnifier-canvas"></canvas><div id="copy-magnifier-crosshair"></div></div>
+  <div id="drop-overlay"><div class="pop drop-card">Drop a PDF to open it, or audio onto a page to stamp it</div></div>
+  <div id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button id="toast-action" class="btn" type="button"></button></div>
+  <div id="print-root" aria-hidden="true"></div>
+</body>
+</html>

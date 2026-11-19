@@ -1,0 +1,20 @@
+{
+  "name": "nish-pdf-viewer",
+  "private": true,
+  "version": "1.0.0",
+  "description": "NiSH PDF Viewer — minimalist PDF reader, presenter and sheet music viewer for Windows",
+  "type": "module",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "icons": "tauri icon assets/app-icon.png",
+    "dev": "npm run vendor && tauri dev",
+    "build": "npm run vendor && tauri build"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.2.108"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
