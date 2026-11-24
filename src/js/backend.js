@@ -31,6 +31,13 @@ const native = {
   openUrl: (url) => invoke('open_url', { url }),
   reveal: (path) => invoke('reveal', { path }),
   setTitle: (title) => invoke('set_title', { title }),
+  winMinimize: () => invoke('win_minimize'),
+  winToggleFullscreen: () => invoke('win_toggle_fullscreen'),
+  winIsFullscreen: () => invoke('win_is_fullscreen'),
+  winToggleMaximize: () => invoke('win_toggle_maximize'),
+  winDrag: () => invoke('win_drag'),
+  winHide: () => invoke('win_hide'),
+  quitApp: () => invoke('quit_app'),
   listen: (event, cb) => T.event.listen(event, cb),
 };
 
@@ -88,7 +95,22 @@ const mock = {
   openUrl: async (url) => { mem.lastUrl = url; },
   reveal: async () => {},
   setTitle: async (t) => { document.title = t; },
-  listen: async () => () => {},
+  winMinimize: async () => { mem.minimized = (mem.minimized || 0) + 1; },
+  winToggleFullscreen: async () => {
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return false; }
+    await document.documentElement.requestFullscreen().catch(() => {});
+    return !!document.fullscreenElement;
+  },
+  winIsFullscreen: async () => !!document.fullscreenElement,
+  winToggleMaximize: async () => {},
+  winDrag: async () => {},
+  winHide: async () => { mem.hidden = (mem.hidden || 0) + 1; window.dispatchEvent(new CustomEvent('nish-mock', { detail: 'went-background' })); },
+  quitApp: async () => { mem.quit = true; },
+  listen: async (event, cb) => {
+    const h = (e) => { if (e.detail === event) cb({ payload: null }); };
+    window.addEventListener('nish-mock', h);
+    return () => window.removeEventListener('nish-mock', h);
+  },
 };
 
 export const backend = isNative ? native : mock;

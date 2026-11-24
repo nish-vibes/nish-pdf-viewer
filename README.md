@@ -23,11 +23,14 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 - **Remembered page:** a PDF with more than 22 pages reopens where you left off. Zoom and sheet reader are never remembered.
 - **Sheet reader (M):** a two-page spread with staggered half-page turns, left to right.
 - **Scribble (S):** pen, highlighter and eraser on a separate layer.
-- **Audio stamps:** pin an audio file to a spot on a page. Click the speaker for play/pause, restart and 80% or 100% speed. Drag it to move it.
+- **Audio stamps:** pin an audio file to a spot on a page. Click the speaker for play/pause, restart, 80% or 100% speed and a bar to jump within the recording. Drag it to move it.
 - **Presenting:** laser pointer on Space (hold, or tap to toggle), plus the Shift+drag zoom loupe and Ctrl+C magnifier copy.
 - **Sidebar (Ctrl+B):** open files you can reorder by dragging the handle, the PDF's bookmarks, and recent files. It opens by itself when you open a second PDF.
-- **Appearance:** Light, Night and Dark (dark inverts the page), Candlelight, and Reduce contrast.
-- **Change bindings (Ctrl+,):** every shortcut can be changed.
+- **Appearance:** Light, Night and Dark (dark inverts the page), Candlelight with an intensity slider (hover the candle button), and Reduce contrast. The last appearance is remembered.
+- **Print and export:** the printer button opens Print, Export PDF with scribbles and Export NiSH bundle.
+- **Change bindings (Ctrl+,):** every shortcut can be changed. Also at the bottom of the sidebar.
+- **Window:** no title bar. Drag the top edge to move the window, double-click it to maximise. Minimise, full screen (F11) and close sit top right.
+- **Runs in the background:** Ctrl+Q, Ctrl+W and the close button hide the window and close the files, but the app keeps running in the notification area so the next PDF opens instantly. Right-click the tray icon → Quit to stop it completely.
 - **Metronome:** in the bottom-right corner.
 
 ## Your notes live in the NiSH library

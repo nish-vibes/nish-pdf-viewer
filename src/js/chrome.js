@@ -3,7 +3,7 @@
 import { S, HUD_TOP_MARGIN, HUD_HIDE_DELAY_MS, MODES, MODE_LABELS, ACTIONS, keysFor } from './state.js';
 import { $, el, svgIcon, ICONS, toast, prettyCombo, formatBytes, relativeDay, comboFromEvent } from './util.js';
 import { on, emit } from './bus.js';
-import { saveSettings, markNotesChanged } from './library.js';
+import { saveSettings, markNotesChanged, flushNotes } from './library.js';
 import { backend } from './backend.js';
 import { activateDoc, closeDoc, moveDoc, openPath, goToPage, pinPagePill, hidePagePill, preserveCenter, pushHistory } from './viewer.js';
 
@@ -22,24 +22,86 @@ const dom = {
 // =====================================================================
 // Appearance
 // =====================================================================
+let lastLook = null;
 export function syncAppearance() {
   const root = document.documentElement;
+  const look = `${S.mode}|${S.reduceContrast}`;
+  if (lastLook !== null && look !== lastLook) emit('appearance-changed');
+  lastLook = look;
   root.setAttribute('data-resolved-mode', S.mode);
   root.classList.toggle('candlelight-on', S.candlelight);
   root.classList.toggle('reduce-contrast-on', S.reduceContrast);
   $('mode-tabs').querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === S.mode)));
   $('btn-candle').setAttribute('aria-pressed', String(S.candlelight));
+  applyCandleIntensity();
   $('btn-contrast').setAttribute('aria-pressed', String(S.reduceContrast));
 }
 $('mode-tabs').querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
-export function setMode(m) { S.mode = m; syncAppearance(); }
+export function setMode(m) {
+  S.mode = m;
+  try { localStorage.setItem('nish.mode', m); } catch (_) {}
+  saveSettings(); syncAppearance();
+}
 export function cycleMode() { setMode(MODES[(MODES.indexOf(S.mode) + 1) % MODES.length]); toast(`${MODE_LABELS[S.mode]} mode`); }
 export function toggleCandlelight() {
   S.candlelight = !S.candlelight;
   if (S.candlelight) S.reduceContrast = true;
   saveSettings(); syncAppearance();
   toast(S.candlelight ? 'Candlelight on, with reduced contrast' : 'Candlelight off');
+  if (S.candlelight && candleHover) showCandlePop(); else if (!S.candlelight) hideCandlePop(true);
 }
+
+// ---------- candlelight intensity: a slider that appears while hovering the candle button ----------
+const candlePop = $('candle-pop');
+const candleBtn = $('btn-candle');
+const candleRange = $('candle-range');
+let candleHover = false, candleTimer = null;
+function applyCandleIntensity() {
+  const k = S.candleIntensity ?? 1;
+  document.documentElement.style.setProperty('--candle', String(k));
+  const pct = Math.round(k * 100);
+  candleRange.value = String(pct);
+  candleRange.style.setProperty('--fill', `${((pct - 20) / 180) * 100}%`);
+  $('candle-val').textContent = `${pct}%`;
+}
+function showCandlePop() {
+  clearTimeout(candleTimer);
+  if (!S.candlelight) return;
+  applyCandleIntensity();
+  hideTooltip();
+  candlePop.classList.remove('hidden');
+  const r = candleBtn.getBoundingClientRect();
+  candlePop.style.left = `${Math.round(Math.max(12, Math.min(innerWidth - candlePop.offsetWidth - 12, r.left + r.width / 2 - candlePop.offsetWidth / 2)))}px`;
+  candlePop.style.top = `${Math.round(r.bottom + 10)}px`;
+  updateHud();
+}
+function hideCandlePop(now = false) {
+  clearTimeout(candleTimer);
+  const go = () => {
+    if (candlePop.classList.contains('hidden')) return;
+    candlePop.classList.add('hidden');
+    scheduleHudHide();
+    updateHud();
+  };
+  if (now) go(); else candleTimer = setTimeout(go, 450);
+}
+candleBtn.addEventListener('mouseenter', () => {
+  candleHover = true;
+  clearTimeout(candleTimer);
+  if (!candlePop.classList.contains('hidden')) return;
+  candleTimer = setTimeout(showCandlePop, 220);
+});
+candleBtn.addEventListener('mouseleave', () => { candleHover = false; if (!candlePop.matches(':hover')) hideCandlePop(); });
+candlePop.addEventListener('mouseenter', () => clearTimeout(candleTimer));
+candlePop.addEventListener('mouseleave', () => { if (!candleBtn.matches(':hover') && document.activeElement !== candleRange) hideCandlePop(); });
+candlePop.addEventListener('mousedown', (e) => e.stopPropagation());
+candleRange.addEventListener('blur', () => { if (!candlePop.matches(':hover') && !candleBtn.matches(':hover')) hideCandlePop(); });
+candleRange.addEventListener('input', () => {
+  S.candleIntensity = Number(candleRange.value) / 100;
+  applyCandleIntensity();
+  saveSettings();
+});
+export { applyCandleIntensity, hideCandlePop };
 export function toggleReduceContrast() {
   S.reduceContrast = !S.reduceContrast;
   saveSettings(); syncAppearance();
@@ -86,7 +148,9 @@ const laserActive = () => S.laserToggled || S.laserHeld;
 
 function clearHudTimer() { if (S.hudHideTimer) { clearTimeout(S.hudHideTimer); S.hudHideTimer = null; } }
 
-function anyPanelOpen() { return S.findOpen || !dom.filePop.classList.contains('hidden'); }
+function anyPanelOpen() {
+  return S.findOpen || !dom.filePop.classList.contains('hidden') || !$('print-menu').classList.contains('hidden') || !$('candle-pop').classList.contains('hidden');
+}
 
 function scheduleHudHide() {
   if (S.hudHideTimer || !S.hudShown || S.hudHovered || S.hudInputFocused || anyPanelOpen() || !S.doc || laserActive()) return;
@@ -105,6 +169,7 @@ export function updateHud() {
   document.body.classList.toggle('hud-dismissed', (S.hudDismissed || laser) && !!S.doc);
   document.body.classList.toggle('metro-dismissed', S.metroDismissed && !!S.doc);
   dom.hud.classList.toggle('visible', show);
+  $('win-island').classList.toggle('visible', !laser && (show || S.windowControlsHot || !S.doc));
   pinPagePill(show && !!S.doc);
   if (!show) hideTooltip();
   dom.laserTip.classList.toggle('visible', laser && S.pointerInWindow && S.pointerY <= HUD_TOP_MARGIN);
@@ -118,6 +183,8 @@ export function dismissAllWorkspaceControls(x, y) {
   S.dismissOrigin = { x, y };
   S.dismissRequireReenterTop = y <= HUD_TOP_MARGIN;
   closeFilePop();
+  closePrintMenu();
+  hideCandlePop(true);
   emit('close-find');
   dom.metro.classList.remove('expanded');
   hidePagePill();
@@ -132,6 +199,8 @@ window.addEventListener('mousemove', (e) => {
   S.pointerX = e.clientX;
   S.laserX = e.clientX;
   S.laserY = e.clientY;
+  // The window buttons answer to the top-right corner even when the header is dismissed.
+  S.windowControlsHot = e.clientY <= 64 && e.clientX >= innerWidth - 220;
   if (laserActive()) { updateHud(); return; }
   if (S.hudDismissed) {
     const dist = Math.hypot(e.clientX - S.dismissOrigin.x, e.clientY - S.dismissOrigin.y);
@@ -158,6 +227,7 @@ window.addEventListener('mousemove', (e) => {
 
 document.documentElement.addEventListener('mouseleave', () => {
   S.pointerInWindow = false;
+  S.windowControlsHot = false;
   if (!laserActive() && S.hudShown) scheduleHudHide();
   updateHud();
 });
@@ -175,6 +245,7 @@ dom.bar.addEventListener('mouseover', (e) => {
   if (!b) return;
   clearTimeout(tipTimer);
   tipTimer = setTimeout(() => {
+    if ((b.id === 'btn-candle' && !$('candle-pop').classList.contains('hidden')) || (b.id === 'btn-print' && isPrintMenuOpen())) return;
     const label = b.dataset.tip || b.textContent.trim();
     const key = b.dataset.action ? keysFor(b.dataset.action)[0] : null;
     dom.tooltip.replaceChildren(label);
@@ -393,13 +464,8 @@ export function openFilePop() {
   $('fp-name').textContent = doc.name;
   const folder = doc.path.replace(/[\\/][^\\/]*$/, '');
   $('fp-info').textContent = [`${doc.numPages} pages`, formatBytes(doc.size), folder].filter(Boolean).join(' · ');
-  $('fp-composer').value = doc.notes.meta.composer || '';
-  $('fp-key').value = doc.notes.meta.key || '';
+  fillFileFields();
   $('fp-tag-input').value = '';
-  renderTags();
-  const hasScribbles = Object.values(doc.notes.scribbles || {}).some((l) => l && l.length);
-  $('fp-export-pdf').disabled = !hasScribbles;
-  $('fp-export-pdf').title = hasScribbles ? '' : 'Add scribbles first';
   dom.filePop.classList.remove('hidden');
   dom.btnFile.setAttribute('aria-expanded', 'true');
   const r = dom.btnFile.getBoundingClientRect();
@@ -412,6 +478,7 @@ export function closeFilePop() {
   if (dom.filePop.classList.contains('hidden')) return;
   dom.filePop.classList.add('hidden');
   dom.btnFile.setAttribute('aria-expanded', 'false');
+  if (fpDoc) flushNotes(fpDoc);
   scheduleHudHide();
   updateHud();
 }
@@ -421,8 +488,28 @@ dom.filePop.addEventListener('mousedown', (e) => e.stopPropagation());
 document.addEventListener('mousedown', (e) => {
   if (isFilePopOpen() && !e.target.closest('#file-pop, #btn-file')) closeFilePop();
 });
-$('fp-composer').addEventListener('input', (e) => { if (S.doc) { S.doc.notes.meta.composer = e.target.value; markNotesChanged(S.doc); } });
-$('fp-key').addEventListener('input', (e) => { if (S.doc) { S.doc.notes.meta.key = e.target.value; markNotesChanged(S.doc); } });
+// The fields belong to the document that was active when the popover opened.
+let fpDoc = null;
+function fillFileFields() {
+  const doc = S.doc;
+  fpDoc = doc;
+  if (!doc) return;
+  $('fp-composer').value = doc.notes.meta.composer || '';
+  $('fp-key').value = doc.notes.meta.key || '';
+  renderTags();
+}
+function metaInput(field) {
+  return (e) => {
+    const doc = fpDoc;
+    if (!doc || doc !== S.doc) return;
+    doc.notes.meta[field] = e.target.value;
+    markNotesChanged(doc);
+  };
+}
+$('fp-composer').addEventListener('input', metaInput('composer'));
+$('fp-key').addEventListener('input', metaInput('key'));
+['fp-composer', 'fp-key'].forEach((id) => $(id).addEventListener('change', () => { if (fpDoc) flushNotes(fpDoc); }));
+on('doc-activated', () => { if (isFilePopOpen()) { if (S.doc) openFilePop(); else closeFilePop(); } });
 $('fp-tag-input').addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ',') && S.doc) {
     e.preventDefault();
@@ -434,11 +521,47 @@ $('fp-tag-input').addEventListener('keydown', (e) => {
   }
 });
 $('fp-reveal').addEventListener('click', () => { if (S.doc) backend.reveal(S.doc.path).catch(() => toast('Could not open the folder')); });
-$('fp-export-bundle').addEventListener('click', async () => {
+// =====================================================================
+// Print and export menu
+// =====================================================================
+const printMenu = $('print-menu');
+const btnPrint = $('btn-print');
+export const isPrintMenuOpen = () => !printMenu.classList.contains('hidden');
+export function openPrintMenu() {
   const doc = S.doc;
   if (!doc) return;
-  closeFilePop();
-  const { flushNotes } = await import('./library.js');
+  const hasScribbles = Object.values(doc.notes.scribbles || {}).some((l) => l && l.length);
+  $('pm-export-pdf').disabled = !hasScribbles;
+  $('pm-export-pdf').title = hasScribbles ? '' : 'Add scribbles first';
+  printMenu.classList.remove('hidden');
+  btnPrint.setAttribute('aria-expanded', 'true');
+  const r = btnPrint.getBoundingClientRect();
+  printMenu.style.left = `${Math.max(12, Math.min(innerWidth - printMenu.offsetWidth - 12, r.right - printMenu.offsetWidth))}px`;
+  printMenu.style.top = `${r.bottom + 10}px`;
+  S.hudDismissed = false; S.hudShown = true;
+  updateHud();
+}
+export function closePrintMenu() {
+  if (!isPrintMenuOpen()) return;
+  printMenu.classList.add('hidden');
+  btnPrint.setAttribute('aria-expanded', 'false');
+  scheduleHudHide();
+  updateHud();
+}
+btnPrint.addEventListener('click', () => (isPrintMenuOpen() ? closePrintMenu() : openPrintMenu()));
+printMenu.addEventListener('mousedown', (e) => e.stopPropagation());
+document.addEventListener('mousedown', (e) => {
+  if (isPrintMenuOpen() && !e.target.closest('#print-menu, #btn-print')) closePrintMenu();
+});
+$('pm-print').addEventListener('click', async () => {
+  closePrintMenu();
+  const { printDoc } = await import('./viewer.js');
+  printDoc();
+});
+$('pm-export-bundle').addEventListener('click', async () => {
+  const doc = S.doc;
+  if (!doc) return;
+  closePrintMenu();
   doc.notesWritten = true;
   markNotesChanged(doc);
   await flushNotes(doc);
@@ -450,12 +573,11 @@ $('fp-export-bundle').addEventListener('click', async () => {
     toast('Could not export the bundle');
   }
 });
-$('fp-export-pdf').addEventListener('click', async () => {
-  closeFilePop();
+$('pm-export-pdf').addEventListener('click', async () => {
+  closePrintMenu();
   const { exportScribbledPdf } = await import('./scribble.js');
   exportScribbledPdf();
 });
-$('fp-bindings').addEventListener('click', () => { closeFilePop(); openBindings(); });
 
 // =====================================================================
 // Change bindings
@@ -605,6 +727,7 @@ function tick() {
     metro.beat = (metro.beat + 1) % TIME_SIGS[metro.sig];
   }
 }
+export function stopMetronome() { if (metro.playing) toggleMetronome(); }
 export function toggleMetronome() {
   if (metro.playing) {
     metro.playing = false;

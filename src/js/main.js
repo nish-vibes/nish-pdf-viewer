@@ -3,7 +3,7 @@ import { backend, isNative } from './backend.js';
 import { S, actionForCombo } from './state.js';
 import { $, toast, comboFromEvent } from './util.js';
 import { on, emit } from './bus.js';
-import { loadSettings, loadRecent, flushNotes } from './library.js';
+import { loadSettings, loadRecent, flushNotes, flushAllNotes } from './library.js';
 import {
   openPath, closeDoc, activateDoc, stepPage, goToPage, openPageInput, scrollBy, toggleFitView, fitAndCenter,
   toggleSheetReader, setZoom, toggleFind, closeFind, undoView, redoView, printDoc, enterCopyCaptureMode,
@@ -13,7 +13,8 @@ import {
   syncAppearance, initReduceContrastTable, generatePaperTexture, refreshBindingHints, startLaserLoop,
   renderEmptyRecent, toggleSidebar, toggleCandlelight, toggleReduceContrast, cycleMode, toggleMetronome,
   openBindings, closeBindings, isBindingsOpen, isBindingsListening, handleBindingKey, laserKeyDown, laserKeyUp,
-  isFilePopOpen, closeFilePop, dismissAllWorkspaceControls, syncLaser,
+  isFilePopOpen, closeFilePop, dismissAllWorkspaceControls, syncLaser, isPrintMenuOpen, closePrintMenu, hideCandlePop,
+  stopMetronome,
 } from './chrome.js';
 import { toggleScribbling, setScribbling, undoStroke, redoStroke } from './scribble.js';
 import { stampAudioPaths, isStampPopoverOpen, closeStampPopover, removeOpenStamp } from './stamps.js';
@@ -68,7 +69,57 @@ const RUN = {
   bindings: () => openBindings(),
   magnifierCopy: () => { if (!copySelection()) enterCopyCaptureMode(); },
   laser: () => { S.laserToggled = !S.laserToggled; syncLaser(); },
+  hideApp: () => goBackground(),
+  fullscreen: () => toggleFullscreen(),
 };
+
+// ---------- window: frameless, own buttons, background instead of quitting ----------
+async function toggleFullscreen() {
+  try { S.fullscreen = !!(await backend.winToggleFullscreen()); } catch (_) {}
+  document.documentElement.classList.toggle('is-fullscreen', S.fullscreen);
+  $('win-full').setAttribute('aria-pressed', String(S.fullscreen));
+  $('win-full').setAttribute('aria-label', S.fullscreen ? 'Leave full screen' : 'Full screen');
+}
+$('win-min').addEventListener('click', () => backend.winMinimize().catch(() => {}));
+const strip = $('drag-strip');
+strip.addEventListener('mousedown', (e) => { if (e.button === 0 && e.detail === 1) backend.winDrag().catch(() => {}); });
+strip.addEventListener('dblclick', () => backend.winToggleMaximize().catch(() => {}));
+$('win-island').addEventListener('mousedown', (e) => e.stopPropagation());
+
+let goingBackground = false;
+async function goBackground() {
+  if (goingBackground) return;
+  goingBackground = true;
+  try { await backend.winHide(); } catch (_) { goingBackground = false; }
+}
+
+// The window is hidden (Ctrl+Q / Ctrl+W, the close button, Alt+F4): write notes and
+// close the files, so the next PDF opens on its own in a fresh window.
+async function onWentBackground() {
+  goingBackground = false;
+  S.fullscreen = false;
+  document.documentElement.classList.remove('is-fullscreen');
+  $('win-full').setAttribute('aria-pressed', 'false');
+  if (isStampPopoverOpen()) closeStampPopover();
+  if (S.copyCaptureMode) exitCopyCaptureMode(true);
+  if (S.loupe) closeLoupe();
+  closeFilePop(); closePrintMenu(); hideCandlePop(true); closeFind();
+  if (isBindingsOpen()) closeBindings();
+  if (S.scribbling) setScribbling(false);
+  S.laserToggled = false; S.laserHeld = false; syncLaser();
+  stopMetronome();
+  await flushAllNotes();
+  for (const d of [...S.docs]) await closeDoc(d);
+}
+
+async function onQuitRequested() {
+  await flushAllNotes();
+  backend.quitApp().catch(() => {});
+}
+
+// Last chance to write notes if the page goes away some other way.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAllNotes(); });
+window.addEventListener('pagehide', () => { flushAllNotes(); });
 export function run(action) { RUN[action]?.(); }
 
 // Header and other buttons that name an action
@@ -99,6 +150,7 @@ function handleEscape() {
   if (S.copyCaptureMode) return exitCopyCaptureMode();
   if (S.loupe) return closeLoupe();
   if (isFilePopOpen()) return closeFilePop();
+  if (isPrintMenuOpen()) return closePrintMenu();
   if (S.findOpen) return closeFind();
   if (S.scribbling) return setScribbling(false);
   if (S.laserToggled || S.laserHeld) { S.laserToggled = false; S.laserHeld = false; return syncLaser(); }
@@ -163,6 +215,8 @@ async function handleDroppedPaths(paths, x, y) {
 async function wireNativeEvents() {
   const overlay = $('drop-overlay');
   await backend.listen('open-files', (e) => { (e.payload || []).forEach((p) => openPath(p)); });
+  await backend.listen('went-background', () => { onWentBackground(); });
+  await backend.listen('quit-requested', () => { onQuitRequested(); });
   await backend.listen('tauri://drag-enter', () => overlay.classList.add('active'));
   await backend.listen('tauri://drag-leave', () => overlay.classList.remove('active'));
   await backend.listen('tauri://drag-drop', (e) => {
@@ -187,10 +241,13 @@ async function init() {
   emit('doc-activated', null);
   if (isNative) {
     try { await wireNativeEvents(); } catch (err) { console.error(err); }
+    backend.winIsFullscreen().then((f) => { S.fullscreen = !!f; document.documentElement.classList.toggle('is-fullscreen', S.fullscreen); }).catch(() => {});
+  } else {
+    backend.listen('went-background', () => { onWentBackground(); });
   }
   const files = await backend.startupFiles().catch(() => []);
   for (const f of files) await openPath(f);
-  window.__nish = { S, openPath, closeDoc, activateDoc, goToPage, run, getCard, handleDroppedPaths };
+  window.__nish = { S, openPath, closeDoc, activateDoc, goToPage, run, getCard, handleDroppedPaths, onQuitRequested };
 }
 
 init();

@@ -139,6 +139,15 @@ const check = (name, ok, extra = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} 
   await page.click('#sp-play');
   await page.waitForTimeout(400);
   check('plays at 80%', await S(() => document.querySelector('.audio-stamp').classList.contains('is-playing')), '');
+  await page.waitForTimeout(300);
+  check('stamp shows a playback bar while playing', await S(() => !document.getElementById('sp-seek').classList.contains('hidden')));
+  await S(() => { const b = document.getElementById('sp-bar'); b.value = '500'; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); });
+  await page.waitForTimeout(150);
+  await S(() => window.__stampPaused = document.getElementById('sp-play').click());
+  await page.waitForTimeout(100);
+  const barVal = await S(() => Number(document.getElementById('sp-bar').value));
+  check('dragging the bar seeks', barVal >= 450 && barVal <= 560, `bar=${barVal}`);
+  await S(() => document.getElementById('sp-play').click());
   await shot('f06-stamp');
   // drag stamp
   const sb = await page.locator('.page-card[data-page="40"] .audio-stamp').boundingBox();
@@ -203,7 +212,12 @@ const check = (name, ok, extra = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} 
   await page.keyboard.press('Enter');
   await shot('f09-file-details');
   check('tags added', (await S(() => __nish.S.doc.notes.meta.tags.join(','))) === 'guitar,etude');
-  await page.click('#fp-export-pdf');
+  await page.keyboard.press('Escape');
+  await page.mouse.move(700, 30); await page.waitForTimeout(250);
+  await page.click('#btn-print');
+  await page.waitForTimeout(150);
+  check('print button opens the print/export menu', await S(() => !document.getElementById('print-menu').classList.contains('hidden')));
+  await page.click('#pm-export-pdf');
   await page.waitForTimeout(2500);
   const exported = await S(() => { const w = window.__nishMock.writes['etude-48 (scribbles).pdf']; return w ? w.length : 0; });
   check('export PDF with scribbles writes a file', exported > 1000, `bytes=${exported}`);

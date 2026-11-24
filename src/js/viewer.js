@@ -438,6 +438,41 @@ function onIntersect(entries) {
   scheduleRender();
 }
 
+// ---------- appearance baked into the page pixels ----------
+// Dark mode and Reduce contrast are applied to each page's canvas after it is drawn,
+// instead of CSS filters on the page layers. WebView2 sometimes skipped those filters on
+// freshly drawn pages, so a few pages showed dark and the rest light.
+export function lookKey() { return `${S.mode === 'dark' ? 'dark' : 'paper'}${S.reduceContrast ? '+rc' : ''}`; }
+
+export function applyLook(canvas) {
+  const dark = S.mode === 'dark', rc = S.reduceContrast;
+  if ((!dark && !rc) || !canvas.width) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (dark) {
+    ctx.globalCompositeOperation = 'copy';
+    ctx.filter = 'invert(0.92) hue-rotate(180deg)';
+    ctx.drawImage(canvas, 0, 0);
+    ctx.filter = 'none';
+  }
+  if (rc) {
+    // Clip every channel to 8%-92%: min() with light grey, then max() with dark grey.
+    ctx.globalCompositeOperation = 'darken';
+    ctx.fillStyle = 'rgb(235,235,235)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'lighten';
+    ctx.fillStyle = 'rgb(20,20,20)';
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.restore();
+}
+
+// Called after the mode or Reduce contrast changes: pages are redrawn nearest first,
+// the old picture stays until the new one is ready.
+on('appearance-changed', () => scheduleRender());
+
 export function scheduleRender() {
   if (renderRaf) return;
   renderRaf = requestAnimationFrame(() => { renderRaf = 0; pump(); });
@@ -449,11 +484,12 @@ function pump() {
   const now = performance.now();
   if (now < zoomBusyUntil) { setTimeout(scheduleRender, zoomBusyUntil - now + 10); return; }
   const z = doc.view.zoom;
+  const look = lookKey();
   const vr = dom.viewport.getBoundingClientRect();
   const cy = vr.top + vr.height / 2;
   const cx = vr.left + vr.width / 2;
   const todo = [...near]
-    .filter((c) => c.isConnected && c._zoom !== z && !c._busy)
+    .filter((c) => c.isConnected && (c._zoom !== z || c._look !== look) && !c._busy)
     .map((c) => {
       const r = c.getBoundingClientRect();
       return { c, d: Math.hypot((r.top + r.bottom) / 2 - cy, ((r.left + r.right) / 2 - cx) * 0.3) };
@@ -487,10 +523,15 @@ async function renderCard(card) {
     await task.promise;
     card._task = null;
     if (gen !== renderGen || !card.isConnected || doc.view.zoom !== z) return;
+    const look = lookKey();
+    applyLook(canvas);
     const old = card.querySelector('.pdf-canvas');
     old.replaceWith(canvas);
     old.width = 0; old.height = 0;
+    const restyleOnly = card._zoom === z;
     card._zoom = z;
+    card._look = look;
+    if (restyleOnly) return; // same size: text layer, links and highlights are still right
 
     const tdiv = card.querySelector('.textLayer');
     let tc = doc.text[n - 1];
@@ -534,6 +575,7 @@ function unrenderCard(c) {
   c.querySelector('.textLayer').replaceChildren();
   c._textLayer = null;
   c._zoom = null;
+  c._look = null;
   emit('card-unrendered', c);
 }
 
@@ -1157,8 +1199,9 @@ async function renderLoupe() {
   const canvas = dom.zoomPopoverCanvas;
   canvas.width = Math.max(1, Math.round(lp.w * dpr));
   canvas.height = Math.max(1, Math.round(lp.h * dpr));
-  try { await renderPageRegion(canvas.getContext('2d'), lp.pageNum, (lp.w * dpr) / cw, cx, cy); } catch (_) {}
+  try { await renderPageRegion(canvas.getContext('2d'), lp.pageNum, (lp.w * dpr) / cw, cx, cy); applyLook(canvas); } catch (_) {}
 }
+on('appearance-changed', () => { if (S.loupe) renderLoupe(); });
 
 function openLoupe(pageNum, card, nx, ny, nw, nh, boxEl) {
   if (S.loupe?.boxEl && S.loupe.boxEl !== boxEl) S.loupe.boxEl.remove();

@@ -112,6 +112,7 @@ function openStampPopover(id) {
   pop.classList.remove('hidden');
   stampEl(id)?.classList.add('is-open');
   syncUi();
+  syncSeek();
   placePopover();
 }
 
@@ -163,6 +164,7 @@ function stopAudio() {
   audio.pause();
   activeId = null;
   syncUi();
+  syncSeek();
 }
 
 function syncUi() {
@@ -183,6 +185,40 @@ function syncUi() {
   });
 }
 ['play', 'pause', 'ended'].forEach((ev) => audio.addEventListener(ev, syncUi));
+
+// ---------- scrub bar (shows once this stamp's audio is loaded) ----------
+const seek = $('sp-seek'), bar = $('sp-bar');
+let scrubbing = false, seekRaf = 0;
+const fmt = (t) => {
+  if (!Number.isFinite(t) || t < 0) t = 0;
+  const m = Math.floor(t / 60), sec = Math.floor(t % 60);
+  return `${m}:${String(sec).padStart(2, '0')}`;
+};
+function syncSeek() {
+  const show = !!openId && activeId === openId && Number.isFinite(audio.duration) && audio.duration > 0;
+  const wasHidden = seek.classList.contains('hidden');
+  seek.classList.toggle('hidden', !show);
+  if (wasHidden === show) placePopover();
+  if (!show) return;
+  const f = audio.currentTime / audio.duration;
+  if (!scrubbing) bar.value = String(Math.round(f * 1000));
+  bar.style.setProperty('--fill', `${(Number(bar.value) / 10).toFixed(2)}%`);
+  $('sp-cur').textContent = fmt(scrubbing ? (Number(bar.value) / 1000) * audio.duration : audio.currentTime);
+  $('sp-dur').textContent = fmt(audio.duration);
+}
+function seekLoop() {
+  syncSeek();
+  seekRaf = !audio.paused && !audio.ended ? requestAnimationFrame(seekLoop) : 0;
+}
+audio.addEventListener('play', () => { cancelAnimationFrame(seekRaf); seekLoop(); });
+['loadedmetadata', 'durationchange', 'pause', 'ended', 'seeked', 'emptied'].forEach((ev) => audio.addEventListener(ev, syncSeek));
+bar.addEventListener('input', () => {
+  scrubbing = true;
+  if (Number.isFinite(audio.duration)) audio.currentTime = (Number(bar.value) / 1000) * audio.duration;
+  syncSeek();
+});
+bar.addEventListener('change', () => { scrubbing = false; syncSeek(); });
+bar.addEventListener('keydown', (e) => e.stopPropagation());
 
 playBtn.addEventListener('click', () => {
   const s = findStamp(openId);

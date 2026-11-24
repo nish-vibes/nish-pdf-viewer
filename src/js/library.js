@@ -1,7 +1,7 @@
 // The NiSH library: one companion .nishpdf (JSON) per PDF, keyed by the SHA-256 of the
 // PDF's bytes, kept in the app's data folder. The PDF itself is never written to.
 import { backend } from './backend.js';
-import { S, REMEMBER_PAGE_MIN_PAGES } from './state.js';
+import { S, REMEMBER_PAGE_MIN_PAGES, MODES } from './state.js';
 import { debounce, toast } from './util.js';
 
 export function newNotes(doc) {
@@ -47,6 +47,10 @@ export async function loadNotesFor(doc) {
     }
   } catch (err) {
     console.warn('Could not load notes', err);
+    toast('Could not read the notes for this file. They are left untouched.');
+    const notes = newNotes(doc);
+    notes._readFailed = true;
+    return { notes, carried: false, existed: false };
   }
   return { notes: newNotes(doc), carried: false, existed: false };
 }
@@ -61,11 +65,13 @@ export function hasContent(n) {
 
 async function writeNotes(doc) {
   if (!doc || !doc.notes) return;
+  if (doc.notes._readFailed) return; // never overwrite notes we could not read
   if (!hasContent(doc.notes) && !doc.notesWritten) return; // keep the library free of empty files
   doc.notes.updatedAt = new Date().toISOString();
   doc.notes.pageCount = doc.numPages;
   try {
-    await backend.saveNotes(doc.fingerprint, JSON.stringify(doc.notes));
+    const { _readFailed, ...clean } = doc.notes;
+    await backend.saveNotes(doc.fingerprint, JSON.stringify(clean));
     doc.notesWritten = true;
   } catch (err) {
     console.error(err);
@@ -79,8 +85,13 @@ export function markNotesChanged(doc) {
   doc._saveNotes();
 }
 
+/** Writes pending changes now; resolves once they are on disk. */
 export async function flushNotes(doc) {
-  if (doc && doc._saveNotes) doc._saveNotes.flush();
+  if (doc && doc._saveNotes) await doc._saveNotes.flush();
+}
+
+export async function flushAllNotes() {
+  await Promise.all(S.docs.map((d) => flushNotes(d).catch(() => {})));
 }
 
 // ---------- settings ----------
@@ -89,16 +100,26 @@ export async function loadSettings() {
     const raw = await backend.readStore('settings');
     if (raw) {
       const s = JSON.parse(raw);
-      S.settings = { candlelight: !!s.candlelight, reduceContrast: !!s.reduceContrast, bindings: s.bindings || {} };
+      S.settings = {
+        candlelight: !!s.candlelight,
+        reduceContrast: !!s.reduceContrast,
+        candleIntensity: Number.isFinite(s.candleIntensity) ? s.candleIntensity : 1,
+        mode: MODES.includes(s.mode) ? s.mode : null,
+        bindings: s.bindings || {},
+      };
     }
   } catch (_) {}
   S.candlelight = S.settings.candlelight;
   S.reduceContrast = S.settings.reduceContrast;
+  S.candleIntensity = S.settings.candleIntensity ?? 1;
+  if (S.settings.mode) S.mode = S.settings.mode;
 }
 
 export const saveSettings = debounce(() => {
   S.settings.candlelight = S.candlelight;
   S.settings.reduceContrast = S.reduceContrast;
+  S.settings.candleIntensity = S.candleIntensity;
+  S.settings.mode = S.mode;
   backend.writeStore('settings', JSON.stringify(S.settings)).catch(() => {});
 }, 300);
 

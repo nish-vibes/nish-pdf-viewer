@@ -3,7 +3,7 @@ export const $ = (id) => document.getElementById(id);
 export function debounce(fn, ms) {
   let t = null;
   const d = (...args) => { clearTimeout(t); t = setTimeout(() => { t = null; fn(...args); }, ms); };
-  d.flush = (...args) => { if (t) { clearTimeout(t); t = null; fn(...args); } };
+  d.flush = (...args) => { if (t) { clearTimeout(t); t = null; return fn(...args); } return undefined; };
   d.cancel = () => { clearTimeout(t); t = null; };
   return d;
 }

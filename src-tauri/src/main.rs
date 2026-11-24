@@ -444,6 +444,109 @@ fn set_title(window: tauri::WebviewWindow, title: String) -> Result<(), String> 
     window.set_title(&title).map_err(err)
 }
 
+// ---------- window: the title bar is gone, the page draws its own buttons ----------
+
+#[tauri::command]
+fn win_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(err)
+}
+
+#[tauri::command]
+fn win_toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let on = !window.is_fullscreen().map_err(err)?;
+    window.set_fullscreen(on).map_err(err)?;
+    Ok(on)
+}
+
+#[tauri::command]
+fn win_is_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    window.is_fullscreen().map_err(err)
+}
+
+#[tauri::command]
+fn win_toggle_maximize(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.is_fullscreen().unwrap_or(false) {
+        return Ok(());
+    }
+    if window.is_maximized().map_err(err)? {
+        window.unmaximize().map_err(err)
+    } else {
+        window.maximize().map_err(err)
+    }
+}
+
+#[tauri::command]
+fn win_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(err)
+}
+
+/// Ctrl+Q, Ctrl+W and the close button: the window goes away, the app keeps running
+/// (tray icon) so the next PDF opens instantly.
+#[tauri::command]
+fn win_hide(app: AppHandle) {
+    go_background(&app);
+}
+
+/// Called by the page once notes are written, or by the tray after a short wait.
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+fn go_background(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_fullscreen(false);
+        let _ = w.hide();
+    }
+    let _ = app.emit("went-background", ());
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn request_quit(app: &AppHandle) {
+    let _ = app.emit("quit-requested", ());
+    // If the page does not answer (it writes pending notes first), quit anyway.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        handle.exit(0);
+    });
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let open = MenuItem::with_id(app, "open", "Open NiSH PDF Viewer", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &sep, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("nish-tray")
+        .tooltip("NiSH PDF Viewer")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "quit" => request_quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let startup = args_to_paths(&args, None);
@@ -451,10 +554,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let paths = args_to_paths(&argv, Some(&cwd));
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
+            show_main(app);
             let _ = app.emit("open-files", paths);
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -484,8 +584,25 @@ fn main() {
             import_bundle,
             open_url,
             reveal,
-            set_title
+            set_title,
+            win_minimize,
+            win_toggle_fullscreen,
+            win_is_fullscreen,
+            win_toggle_maximize,
+            win_drag,
+            win_hide,
+            quit_app
         ])
+        .setup(|app| {
+            build_tray(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                go_background(window.app_handle());
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running NiSH PDF Viewer");
 }

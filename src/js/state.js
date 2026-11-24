@@ -12,6 +12,7 @@ export const S = {
   mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'light',
   candlelight: false,
   reduceContrast: false,
+  candleIntensity: 1, // 0.2 – 1.6, 1 = the original look
   sidebarOpen: false,
 
   // HUD
@@ -28,8 +29,9 @@ export const S = {
   copyCaptureMode: false,
   laserToggled: false, laserHeld: false, laserDownAt: 0, laserKey: null,
   laserX: -200, laserY: -200, laserTrail: [],
+  windowControlsHot: false, fullscreen: false,
 
-  settings: { candlelight: false, reduceContrast: false, bindings: {} },
+  settings: { candlelight: false, reduceContrast: false, candleIntensity: 1, mode: null, bindings: {} },
   recent: [],
 };
 
@@ -46,6 +48,7 @@ export const ACTIONS = [
   { id: 'fit', group: 'View', label: 'Fit page', keys: ['F'] },
   { id: 'sheetReader', group: 'View', label: 'Sheet reader', keys: ['M'] },
   { id: 'sidebar', group: 'View', label: 'Show sidebar', keys: ['Ctrl+B'] },
+  { id: 'fullscreen', group: 'View', label: 'Full screen', keys: ['F11'] },
   { id: 'zoomIn', group: 'View', label: 'Zoom in', keys: ['Ctrl+=', 'Ctrl++'] },
   { id: 'zoomOut', group: 'View', label: 'Zoom out', keys: ['Ctrl+-'] },
   { id: 'actualSize', group: 'View', label: 'Actual size', keys: ['Ctrl+0'] },
@@ -63,7 +66,8 @@ export const ACTIONS = [
   { id: 'redo', group: 'Tools', label: 'Redo', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'] },
 
   { id: 'open', group: 'Files', label: 'Open file', keys: ['Ctrl+O'] },
-  { id: 'close', group: 'Files', label: 'Close file', keys: ['Ctrl+W'] },
+  { id: 'hideApp', group: 'Files', label: 'Close the window (keeps running in the background)', keys: ['Ctrl+Q', 'Ctrl+W'] },
+  { id: 'close', group: 'Files', label: 'Close the current file', keys: [] },
   { id: 'nextDoc', group: 'Files', label: 'Next open file', keys: ['Ctrl+Tab'] },
   { id: 'prevDoc', group: 'Files', label: 'Previous open file', keys: ['Ctrl+Shift+Tab'] },
   { id: 'print', group: 'Files', label: 'Print', keys: ['Ctrl+P'] },
