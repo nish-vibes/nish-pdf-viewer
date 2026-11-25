@@ -14,7 +14,7 @@
         "title": "NiSH PDF Viewer",
         "width": 1280,
         "height": 860,
-        "minWidth": 640,
+        "minWidth": 560,
         "minHeight": 480,
         "dragDropEnabled": true,
         "decorations": false,

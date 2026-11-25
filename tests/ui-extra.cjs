@@ -115,6 +115,12 @@ const out = []; const check = (n, ok, x='') => out.push(`${ok?'PASS':'FAIL'}  ${
   await page.click('#btn-file'); await page.waitForTimeout(150);
   check('composer and key show again after reopening', (await page.inputValue('#fp-composer')) === 'Sor' && (await page.inputValue('#fp-key')) === 'E minor', `${await page.inputValue('#fp-composer')} | ${await page.inputValue('#fp-key')}`);
   await page.keyboard.press('Escape');
+  // windowed: a visible title bar with the window buttons; narrow windows keep the header inside
+  check('windowed mode shows the title bar and window buttons', await S(() => { const t = document.getElementById('drag-strip').getBoundingClientRect(); const i = document.getElementById('win-island'); return t.height > 20 && getComputedStyle(i).opacity === '1'; }));
+  await page.setViewportSize({ width: 600, height: 700 }); await page.waitForTimeout(400);
+  await page.mouse.move(300, 60); await page.waitForTimeout(400);
+  check('header fits a narrow window', await S(() => { const b = document.getElementById('top-hud-bar'); return b.scrollWidth <= b.clientWidth + 1; }));
+  await page.setViewportSize({ width: 1400, height: 900 }); await page.waitForTimeout(300);
   // window island and background mode
   await page.mouse.move(1380, 20); await page.waitForTimeout(200);
   check('window buttons appear at the top right', await S(() => document.getElementById('win-island').classList.contains('visible')));

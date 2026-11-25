@@ -838,3 +838,26 @@ function laserLoop() {
 }
 export function startLaserLoop() { resizeLaserCanvas(); requestAnimationFrame(laserLoop); }
 window.addEventListener('resize', resizeLaserCanvas);
+
+
+// =====================================================================
+// Header fits the window: labels fold into icons step by step, then it scrolls sideways
+// =====================================================================
+const hudWrap = $('top-hud-wrap');
+const hudBar = $('top-hud-bar');
+function fitHud() {
+  hudWrap.classList.remove('c1', 'c2', 'c3');
+  for (const lvl of ['c1', 'c2', 'c3']) {
+    if (hudBar.scrollWidth <= hudBar.clientWidth + 1) break;
+    hudWrap.classList.add(lvl);
+  }
+}
+let fitRaf = 0;
+const scheduleFit = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(fitHud); };
+window.addEventListener('resize', scheduleFit);
+new MutationObserver(scheduleFit).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+new MutationObserver(() => {
+  $('tb-doc').textContent = S.doc ? dom.docName.textContent : '';
+  scheduleFit();
+}).observe(dom.docName, { childList: true, characterData: true, subtree: true });
+scheduleFit();
