@@ -857,7 +857,6 @@ const scheduleFit = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimat
 window.addEventListener('resize', scheduleFit);
 new MutationObserver(scheduleFit).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 new MutationObserver(() => {
-  $('tb-doc').textContent = S.doc ? dom.docName.textContent : '';
   scheduleFit();
 }).observe(dom.docName, { childList: true, characterData: true, subtree: true });
 scheduleFit();

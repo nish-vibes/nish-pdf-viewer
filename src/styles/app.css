@@ -29,7 +29,7 @@
   --page-shadow: 0 14px 38px rgba(0,0,0,.38), 0 2px 8px rgba(0,0,0,.22);
   --paper-texture-url: none;
   --sidebar-w: 300px;
-  --titlebar-h: 36px; /* the window's top bar (drag area); 0 in full screen */
+  --titlebar-h: 0px;
 }
 html[data-resolved-mode="night"], html[data-resolved-mode="dark"] {
   --background: #121214; --foreground: #F2F1EE; --card: #232224; --popover: #232224;
@@ -302,28 +302,13 @@ body.hud-dismissed #top-hud-wrap { opacity: 0 !important; pointer-events: none !
 .sp-seek:hover .range-sm::-webkit-slider-thumb, .range-sm:focus-visible::-webkit-slider-thumb, .range-sm:active::-webkit-slider-thumb { opacity: 1; }
 
 /* ---------- window controls (frameless window) ---------- */
-#drag-strip {
-  position: fixed; top: 0; left: 0; right: 0; height: var(--titlebar-h); z-index: 61; display: flex; align-items: center; padding: 0 160px 0 14px;
-  background: var(--desk-bg); border-bottom: 1px solid var(--border); user-select: none; -webkit-user-select: none;
-}
-html.is-fullscreen { --titlebar-h: 0px; }
+#drag-strip { position: fixed; top: 0; left: 0; right: 0; height: 22px; z-index: 40; }
 html.is-fullscreen #drag-strip { display: none; }
-#tb-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; line-height: 16px; color: rgba(255,255,255,.72); white-space: nowrap; pointer-events: none; }
-#tb-title .tb-app { font-weight: 600; letter-spacing: .01em; }
-#tb-doc { color: rgba(255,255,255,.95); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-#tb-doc:not(:empty)::before { content: '·'; margin-right: 8px; color: rgba(255,255,255,.6); }
 #win-island {
   position: fixed; top: 10px; right: 10px; z-index: 62; display: flex; gap: 2px; padding: 4px;
   opacity: 0; pointer-events: none; transform: translateY(-6px); transition: opacity 120ms ease-out, transform 120ms ease-out;
 }
 #win-island.visible { opacity: 1; pointer-events: auto; transform: none; transition-duration: 150ms; }
-/* Windowed: the buttons live in the title bar, flat and always visible. */
-html:not(.is-fullscreen) #win-island {
-  top: 2px; right: 4px; padding: 0; gap: 0; background: transparent; border: 0; box-shadow: none; border-radius: 0;
-  opacity: 1; pointer-events: auto; transform: none;
-}
-html:not(.is-fullscreen) #win-island .btn { height: 31px; min-width: 40px; border-radius: var(--radius-sm); color: rgba(255,255,255,.92); }
-html:not(.is-fullscreen) #win-island .btn:hover { background: rgba(255,255,255,.16); }
 #win-island .icon-exit, html.is-fullscreen #win-island .icon-enter { display: none; }
 html.is-fullscreen #win-island .icon-exit { display: block; }
 #win-island .win-close:hover { background: #C42B1C; color: #fff; }
