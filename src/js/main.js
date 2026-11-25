@@ -11,7 +11,7 @@ import {
 } from './viewer.js';
 import {
   syncAppearance, initReduceContrastTable, generatePaperTexture, refreshBindingHints, startLaserLoop,
-  renderEmptyRecent, toggleSidebar, toggleCandlelight, toggleReduceContrast, cycleMode, toggleMetronome,
+  renderEmptyRecent, toggleSidebar, toggleLinkScroll, toggleCandlelight, toggleReduceContrast, cycleMode, toggleMetronome,
   openBindings, closeBindings, isBindingsOpen, isBindingsListening, handleBindingKey, laserKeyDown, laserKeyUp,
   isFilePopOpen, closeFilePop, dismissAllWorkspaceControls, syncLaser, isPrintMenuOpen, closePrintMenu, hideCandlePop,
   stopMetronome,
@@ -49,6 +49,7 @@ const RUN = {
   fit: () => toggleFitView(),
   sheetReader: () => toggleSheetReader(),
   sidebar: () => toggleSidebar(),
+  linkScroll: () => toggleLinkScroll(),
   zoomIn: () => S.doc && setZoom(S.doc.view.zoom * 1.15),
   zoomOut: () => S.doc && setZoom(S.doc.view.zoom / 1.15),
   actualSize: () => setZoom(1, { center: true }),

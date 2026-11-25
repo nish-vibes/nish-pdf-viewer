@@ -154,7 +154,7 @@ const laserActive = () => S.laserToggled || S.laserHeld;
 function clearHudTimer() { if (S.hudHideTimer) { clearTimeout(S.hudHideTimer); S.hudHideTimer = null; } }
 
 function anyPanelOpen() {
-  return S.findOpen || !dom.filePop.classList.contains('hidden') || !$('print-menu').classList.contains('hidden') || !$('candle-pop').classList.contains('hidden');
+  return !$('link-pop').classList.contains('hidden') || S.findOpen || !dom.filePop.classList.contains('hidden') || !$('print-menu').classList.contains('hidden') || !$('candle-pop').classList.contains('hidden');
 }
 
 function scheduleHudHide() {
@@ -952,3 +952,45 @@ for (const b of document.querySelectorAll('#sb-desk [data-desk]')) {
 }
 on('settings-loaded', () => { syncDeskTabs(); syncDesk(); });
 syncDeskTabs();
+
+
+// ---------- link scrolling (side by side): button, and a by-distance / by-page choice on hover ----------
+const linkBtn = $('btn-link');
+const linkPop = $('link-pop');
+let linkTimer = null;
+export function syncLinkUi() {
+  linkBtn.setAttribute('aria-pressed', String(!!S.linkScroll));
+  linkBtn.classList.toggle('on', !!S.linkScroll);
+  for (const b of linkPop.querySelectorAll('[data-link]')) b.setAttribute('aria-selected', String(b.dataset.link === S.linkMode));
+}
+export function toggleLinkScroll() {
+  if (docsInView().length < 2) { toast('Link scrolling needs two or more files side by side'); return; }
+  S.linkScroll = !S.linkScroll;
+  syncLinkUi();
+  toast(S.linkScroll ? `Scrolling linked, by ${S.linkMode === 'pages' ? 'page' : 'distance'}` : 'Scrolling unlinked');
+}
+function showLinkPop() {
+  clearTimeout(linkTimer);
+  syncLinkUi();
+  hideTooltip();
+  linkPop.classList.remove('hidden');
+  const r = linkBtn.getBoundingClientRect();
+  linkPop.style.left = `${Math.round(Math.max(12, Math.min(innerWidth - linkPop.offsetWidth - 12, r.left + r.width / 2 - linkPop.offsetWidth / 2)))}px`;
+  linkPop.style.top = `${Math.round(r.bottom + 10)}px`;
+  updateHud();
+}
+function hideLinkPop(now = false) {
+  clearTimeout(linkTimer);
+  const go = () => { if (linkPop.classList.contains('hidden')) return; linkPop.classList.add('hidden'); scheduleHudHide(); updateHud(); };
+  if (now) go(); else linkTimer = setTimeout(go, 450);
+}
+linkBtn.addEventListener('mouseenter', () => { clearTimeout(linkTimer); if (linkPop.classList.contains('hidden')) linkTimer = setTimeout(showLinkPop, 220); });
+linkBtn.addEventListener('mouseleave', () => { if (!linkPop.matches(':hover')) hideLinkPop(); });
+linkPop.addEventListener('mouseenter', () => clearTimeout(linkTimer));
+linkPop.addEventListener('mouseleave', () => hideLinkPop());
+for (const b of linkPop.querySelectorAll('[data-link]')) {
+  b.addEventListener('click', () => { S.linkMode = b.dataset.link; syncLinkUi(); saveSettings(); });
+}
+on('docs-changed', () => { if (docsInView().length < 2 && S.linkScroll) { S.linkScroll = false; } syncLinkUi(); });
+on('settings-loaded', syncLinkUi);
+syncLinkUi();

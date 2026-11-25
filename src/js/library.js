@@ -106,6 +106,7 @@ export async function loadSettings() {
         candleIntensity: Number.isFinite(s.candleIntensity) ? s.candleIntensity : 1,
         mode: MODES.includes(s.mode) ? s.mode : null,
         desk: s.desk === 'still' ? 'still' : 'follow',
+        linkMode: s.linkMode === 'pages' ? 'pages' : 'pixels',
         bindings: s.bindings || {},
       };
     }
@@ -115,6 +116,7 @@ export async function loadSettings() {
   S.candleIntensity = S.settings.candleIntensity ?? 1;
   if (S.settings.mode) S.mode = S.settings.mode;
   S.deskFollow = S.settings.desk !== 'still';
+  S.linkMode = S.settings.linkMode === 'pages' ? 'pages' : 'pixels';
 }
 
 export const saveSettings = debounce(() => {
@@ -123,6 +125,7 @@ export const saveSettings = debounce(() => {
   S.settings.candleIntensity = S.candleIntensity;
   S.settings.mode = S.mode;
   S.settings.desk = S.deskFollow ? 'follow' : 'still';
+  S.settings.linkMode = S.linkMode;
   backend.writeStore('settings', JSON.stringify(S.settings)).catch(() => {});
 }, 300);
 

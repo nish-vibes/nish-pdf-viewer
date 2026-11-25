@@ -52,7 +52,7 @@ const maxRendered = () => (panes.length > 1 ? 10 : 14);
 function newPane(el) {
   const p = {
     el, doc: null, vp: el.querySelector('.vp'), stage: el.querySelector('.pages-stage'), container: el.querySelector('.pages-container'),
-    near: new Set(), io: null, gen: 0, anchor: null, scrollRaf: 0,
+    near: new Set(), io: null, gen: 0, anchor: null, scrollRaf: 0, last: { top: 0, left: 0 }, syncTo: null,
   };
   el._pane = p;
   p.vp.addEventListener('scroll', () => {
@@ -61,6 +61,7 @@ function newPane(el) {
       p.scrollRaf = 0;
       if (p === cur) trackCurrentPage();
       withPane(p, captureAnchor);
+      linkFrom(p);
     });
   }, { passive: true });
   addPaneTag(p);
@@ -201,6 +202,7 @@ async function openBytes(bytes, path) {
 }
 
 export function activateDoc(doc, opts = {}) {
+  muteLink(500);
   const shown = panes.find((p) => p.doc === doc);
   if (shown && shown !== cur) { focusPane(shown); return; }
   if (S.doc === doc && doc.view.initialized) return;
@@ -1503,6 +1505,15 @@ dom.workspace.addEventListener('wheel', (e) => {
     queueZoom(Math.exp(-dy * (isPinch ? 0.01 : 0.0018)), e.clientX, e.clientY);
     return;
   }
+  // Alt+wheel scrolls every pane together (by distance or by page, as chosen for Link scroll).
+  if (e.altKey && panes.length > 1) {
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? cur.vp.clientHeight : 1;
+    linkOnceUntil = performance.now() + 250;
+    if (e.shiftKey) cur.vp.scrollLeft += (e.deltaY || e.deltaX) * k;
+    else { cur.vp.scrollTop += e.deltaY * k; cur.vp.scrollLeft += e.deltaX * k; }
+    return;
+  }
   if (e.shiftKey) {
     e.preventDefault();
     dom.viewport.scrollLeft += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
@@ -1526,6 +1537,7 @@ dom.workspace.addEventListener('touchmove', (e) => {
 dom.workspace.addEventListener('touchend', (e) => { if (e.touches.length < 2) touchPinch = null; });
 
 window.addEventListener('resize', () => {
+  muteLink(400);
   syncViewportSizeVars();
   for (const p of panes) withPane(p, restoreAnchor);
   reanchorLoupeBox();
@@ -1691,6 +1703,7 @@ function el2(tag, cls) { const n = document.createElement(tag); n.className = cl
 
 // Fits every file to its pane after panes were added or taken away.
 function relayoutPanes(refit) {
+  muteLink(500);
   syncPaneMarks();
   syncViewportSizeVars();
   if (refit) {
@@ -1865,4 +1878,72 @@ syncPaneMarks();
 export function moveDocPane(doc, at) {
   const p = panes.find((q) => q.doc === doc);
   if (p) movePane(p, at);
+}
+
+
+// ---------- linked scrolling ----------
+// With Link scroll on (or for one Alt+wheel), scrolling a pane moves the others: by the
+// same distance, or to the same page and the same spot on it. Zooming and re-fitting
+// never drag the other panes along.
+let linkOnceUntil = 0;
+let linkMuteUntil = 0;
+export function muteLink(ms = 300) { linkMuteUntil = performance.now() + ms; }
+function linking() { return panes.length > 1 && (S.linkScroll || performance.now() < linkOnceUntil); }
+
+function linkFrom(p) {
+  const top = p.vp.scrollTop, left = p.vp.scrollLeft;
+  const dy = top - p.last.top, dx = left - p.last.left;
+  p.last = { top, left };
+  if (p.syncTo) { // this scroll came from another pane
+    const done = Math.abs(top - p.syncTo.top) < 2 && Math.abs(left - p.syncTo.left) < 2;
+    p.syncTo = null;
+    if (done) return;
+  }
+  if (!linking() || performance.now() < linkMuteUntil || now() < zoomBusyUntil) return;
+  if (!dy && !dx) return;
+  if (S.linkMode === 'pages') {
+    const pos = pagePos(p);
+    if (!pos) return;
+    for (const q of panes) if (q !== p && q.doc) setPagePos(q, pos);
+  } else {
+    for (const q of panes) {
+      if (q === p || !q.doc) continue;
+      const t = clamp(q.vp.scrollTop + dy, 0, q.vp.scrollHeight - q.vp.clientHeight);
+      const l = clamp(q.vp.scrollLeft + dx, 0, q.vp.scrollWidth - q.vp.clientWidth);
+      if (t === q.vp.scrollTop && l === q.vp.scrollLeft) continue;
+      q.syncTo = { top: t, left: l };
+      q.vp.scrollTop = t; q.vp.scrollLeft = l;
+      q.last = { top: q.vp.scrollTop, left: q.vp.scrollLeft };
+    }
+  }
+}
+const now = () => performance.now();
+
+// The page under the middle of a pane, and how far down it the middle sits (0–1).
+function pagePos(p) {
+  const vr = p.vp.getBoundingClientRect();
+  const cy = vr.top + vr.height / 2;
+  let best = null;
+  for (const c of p.container.children) {
+    const r = c.getBoundingClientRect();
+    if (r.bottom < vr.top - 2000) continue;
+    if (cy >= r.top && cy <= r.bottom) { best = { c, r }; break; }
+    if (r.top > cy) { best = best || { c, r }; break; }
+    best = { c, r };
+  }
+  if (!best) return null;
+  const { c, r } = best;
+  return { page: Number(c.dataset.page), frac: clamp((cy - r.top) / Math.max(1, r.height), 0, 1) };
+}
+function setPagePos(q, pos) {
+  const card = [...q.container.children].find((c) => Number(c.dataset.page) === Math.min(pos.page, q.doc.numPages))
+    || q.container.lastElementChild;
+  if (!card) return;
+  const vr = q.vp.getBoundingClientRect(), r = card.getBoundingClientRect();
+  const frac = Number(card.dataset.page) === pos.page ? pos.frac : 1;
+  const t = clamp(q.vp.scrollTop + (r.top + r.height * frac) - (vr.top + vr.height / 2), 0, q.vp.scrollHeight - q.vp.clientHeight);
+  if (Math.abs(t - q.vp.scrollTop) < 1) return;
+  q.syncTo = { top: t, left: q.vp.scrollLeft };
+  q.vp.scrollTop = t;
+  q.last = { top: q.vp.scrollTop, left: q.vp.scrollLeft };
 }

@@ -13,6 +13,8 @@ export const S = {
   candlelight: false,
   reduceContrast: false,
   candleIntensity: 1, // 0.2 – 1.6, 1 = the original look
+  linkScroll: false,  // side by side: scrolling one pane scrolls them all
+  linkMode: 'pixels', // 'pixels' (same distance) or 'pages' (same page and spot on it)
   deskFollow: true,   // workspace grid follows the pages (lined up with A4) or stays still
   sidebarOpen: false,
 
@@ -32,7 +34,7 @@ export const S = {
   laserX: -200, laserY: -200, laserTrail: [],
   windowControlsHot: false, fullscreen: false,
 
-  settings: { candlelight: false, reduceContrast: false, candleIntensity: 1, mode: null, desk: 'follow', bindings: {} },
+  settings: { candlelight: false, reduceContrast: false, candleIntensity: 1, mode: null, desk: 'follow', linkMode: 'pixels', bindings: {} },
   recent: [],
 };
 
@@ -49,6 +51,7 @@ export const ACTIONS = [
   { id: 'fit', group: 'View', label: 'Fit page', keys: ['F'] },
   { id: 'sheetReader', group: 'View', label: 'Sheet reader', keys: ['M'] },
   { id: 'sidebar', group: 'View', label: 'Show sidebar', keys: ['Ctrl+B'] },
+  { id: 'linkScroll', group: 'View', label: 'Link scrolling (side by side)', keys: ['Ctrl+L'] },
   { id: 'fullscreen', group: 'View', label: 'Full screen', keys: ['F11'] },
   { id: 'zoomIn', group: 'View', label: 'Zoom in', keys: ['Ctrl+=', 'Ctrl++'] },
   { id: 'zoomOut', group: 'View', label: 'Zoom out', keys: ['Ctrl+-'] },

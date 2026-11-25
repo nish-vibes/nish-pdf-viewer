@@ -304,6 +304,10 @@ body.hud-dismissed #top-hud-wrap { opacity: 0 !important; pointer-events: none !
 .row-inline { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---------- candlelight intensity ---------- */
+#btn-link { display: none; }
+body.multi-pane #btn-link { display: inline-flex; }
+#link-pop { position: fixed; z-index: 70; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+#link-pop .tab { height: 28px; padding: 0 12px; }
 #candle-pop { position: fixed; z-index: 70; width: 232px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .cp-head { display: flex; justify-content: space-between; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground); }
 .cp-head .tabnum { color: var(--foreground); }
