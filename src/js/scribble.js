@@ -8,18 +8,19 @@ import { backend } from './backend.js';
 import { drawStrokes, drawStroke, PEN_WIDTH, HIGHLIGHTER_WIDTH } from './scribble-draw.js';
 
 const tools = $('scribble-tools');
-const container = $('pages-container');
+const cont = () => S.pane.container; // the active pane's pages
 let live = null; // { card, page, stroke }
 
 const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
-const strokesFor = (page) => (S.doc?.notes?.scribbles?.[page]) || [];
+const strokesFor = (page, doc = S.doc) => (doc?.notes?.scribbles?.[page]) || [];
 
 export function redrawCard(card) {
-  if (!S.doc) return;
+  const doc = card._doc || S.doc; // the file this page belongs to (any pane)
+  if (!doc) return;
   const cv = card.querySelector('.scribble-canvas');
   if (!cv) return;
   const page = Number(card.dataset.page);
-  const strokes = strokesFor(page);
+  const strokes = strokesFor(page, doc);
   const hasLive = live && live.card === card;
   if (!strokes.length && !hasLive) {
     if (cv.width) { cv.width = 0; cv.height = 0; }
@@ -35,7 +36,7 @@ export function redrawCard(card) {
 }
 
 function redrawVisible() {
-  for (const c of container.children) if (c._zoom != null || strokesFor(Number(c.dataset.page)).length) redrawCard(c);
+  for (const c of cont().children) if (c._zoom != null || strokesFor(Number(c.dataset.page)).length) redrawCard(c);
 }
 
 on('card-rendered', redrawCard);
@@ -96,7 +97,7 @@ function undoStack(doc) {
   return doc._scrUndo;
 }
 
-container.addEventListener('pointerdown', (e) => {
+$('workspace').addEventListener('pointerdown', (e) => {
   if (!S.scribbling || e.button !== 0 || !S.doc) return;
   const card = e.target.closest('.page-card');
   if (!card || !e.target.classList.contains('scribble-canvas')) return;
@@ -114,7 +115,7 @@ container.addEventListener('pointerdown', (e) => {
   redrawCard(card);
 });
 
-container.addEventListener('pointermove', (e) => {
+$('workspace').addEventListener('pointermove', (e) => {
   if (!live) return;
   const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   if (live.erasing) {
@@ -152,8 +153,8 @@ function endStroke() {
   markNotesChanged(doc);
   redrawCard(l.card);
 }
-container.addEventListener('pointerup', endStroke);
-container.addEventListener('pointercancel', endStroke);
+$('workspace').addEventListener('pointerup', endStroke);
+$('workspace').addEventListener('pointercancel', endStroke);
 
 function distToSeg(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay;
@@ -203,7 +204,7 @@ export function undoStroke() {
   }
   doc._scrRedo.push(op);
   markNotesChanged(doc);
-  const card = container.querySelector(`.page-card[data-page="${op.page}"]`);
+  const card = cont().querySelector(`.page-card[data-page="${op.page}"]`);
   if (card) redrawCard(card);
   return true;
 }
@@ -218,7 +219,7 @@ export function redoStroke() {
   else for (const { stroke } of op.items) { const i = list.indexOf(stroke); if (i >= 0) list.splice(i, 1); }
   undoStack(doc).push(op);
   markNotesChanged(doc);
-  const card = container.querySelector(`.page-card[data-page="${op.page}"]`);
+  const card = cont().querySelector(`.page-card[data-page="${op.page}"]`);
   if (card) redrawCard(card);
   return true;
 }

@@ -11,10 +11,21 @@ import { drawStrokes } from './scribble-draw.js';
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 const ASSET = (p) => new URL(`../vendor/pdfjs/${p}`, import.meta.url).href;
 
+// =====================================================================
+// Panes: up to four files side by side. Each pane has its own scroll, zoom and page;
+// the header and every tool act on the active pane (cur). dom.viewport, dom.stage and
+// dom.container always point at the active pane.
+// =====================================================================
+export const MAX_PANES = 4;
+const panes = [];
+let cur = null;
+
 const dom = {
-  viewport: $('viewport'),
-  stage: $('pages-stage'),
-  container: $('pages-container'),
+  get viewport() { return cur.vp; },
+  get stage() { return cur.stage; },
+  get container() { return cur.container; },
+  workspace: $('workspace'),
+  dropHint: $('drop-hint'),
   empty: $('empty-state'),
   pagePill: $('page-pill'),
   pageInputWrap: $('page-input-wrap'),
@@ -31,14 +42,45 @@ const dom = {
   printRoot: $('print-root'),
 };
 
-const MAX_RENDERED = 14;
 const MAX_CANVAS_PIXELS = 16_000_000;
-let renderGen = 0;
-const near = new Set();
-let io = null;
 let activeRenders = 0;
 let renderRaf = 0;
 let zoomBusyUntil = 0;
+
+const maxRendered = () => (panes.length > 1 ? 10 : 14);
+
+function newPane(el) {
+  const p = {
+    el, doc: null, vp: el.querySelector('.vp'), stage: el.querySelector('.pages-stage'), container: el.querySelector('.pages-container'),
+    near: new Set(), io: null, gen: 0, anchor: null, scrollRaf: 0,
+  };
+  el._pane = p;
+  p.vp.addEventListener('scroll', () => {
+    if (p.scrollRaf) return;
+    p.scrollRaf = requestAnimationFrame(() => {
+      p.scrollRaf = 0;
+      if (p === cur) trackCurrentPage();
+      withPane(p, captureAnchor);
+    });
+  }, { passive: true });
+  addPaneTag(p);
+  return p;
+}
+
+// Runs fn as if pane p were the active one (used to fit or re-anchor the other panes).
+function withPane(p, fn) {
+  if (p === cur) return fn();
+  const pc = cur, pd = S.doc;
+  cur = p; S.doc = p.doc; S.pane = p;
+  try { return fn(); } finally { cur = pc; S.doc = pd; S.pane = pc; }
+}
+
+cur = newPane(document.querySelector('#workspace > .pane'));
+panes.push(cur);
+S.pane = cur;
+export const paneCount = () => panes.length;
+export const docInView = (doc) => panes.some((p) => p.doc === doc);
+export const docsInView = () => panes.map((p) => p.doc).filter(Boolean);
 
 const outScale = () => Math.min(window.devicePixelRatio || 1, 2);
 export const getCard = (n) => dom.container.querySelector(`.page-card[data-page="${n}"]`);
@@ -159,6 +201,8 @@ async function openBytes(bytes, path) {
 }
 
 export function activateDoc(doc, opts = {}) {
+  const shown = panes.find((p) => p.doc === doc);
+  if (shown && shown !== cur) { focusPane(shown); return; }
   if (S.doc === doc && doc.view.initialized) return;
   if (S.doc && S.doc !== doc) {
     saveViewState(S.doc);
@@ -168,7 +212,9 @@ export function activateDoc(doc, opts = {}) {
   exitCopyCaptureMode(true);
   emit('doc-switching', S.doc);
   if (S.doc && S.doc !== doc) $('toast').classList.remove('visible');
+  clearAllHighlights();
   S.doc = doc;
+  cur.doc = doc;
   find.matches = []; find.index = -1;
 
   const v = doc.view;
@@ -193,9 +239,10 @@ export function activateDoc(doc, opts = {}) {
     doc.history = [snapshot()];
     doc.future = [];
   } else if (v.anchor) {
-    anchor = { ...v.anchor };
+    cur.anchor = { ...v.anchor };
     restoreAnchor();
   }
+  syncPaneMarks();
   backend.setTitle(`${doc.name} — NiSH PDF Viewer`).catch(() => {});
   emit('doc-activated', doc);
   emit('page-changed');
@@ -205,7 +252,7 @@ export function activateDoc(doc, opts = {}) {
 
 function saveViewState(doc) {
   captureAnchor();
-  doc.view.anchor = anchor ? { ...anchor } : null;
+  doc.view.anchor = cur.anchor ? { ...cur.anchor } : null;
 }
 
 export async function closeDoc(doc = S.doc) {
@@ -214,8 +261,12 @@ export async function closeDoc(doc = S.doc) {
   emit('doc-closing', doc);
   const idx = S.docs.indexOf(doc);
   if (idx >= 0) S.docs.splice(idx, 1);
-  if (S.doc === doc) {
+  const pane = panes.find((p) => p.doc === doc);
+  if (pane && panes.length > 1) {
+    dropPane(pane);
+  } else if (pane) {
     S.doc = null;
+    pane.doc = null;
     const next = S.docs[Math.min(idx, S.docs.length - 1)];
     if (next) activateDoc(next);
     else showEmpty();
@@ -225,9 +276,11 @@ export async function closeDoc(doc = S.doc) {
 }
 
 function showEmpty() {
-  renderGen++;
-  if (io) io.disconnect();
-  near.clear();
+  cur.gen++;
+  if (cur.io) cur.io.disconnect();
+  cur.near.clear();
+  cur.doc = null;
+  if (dom.empty.parentElement !== cur.stage) cur.stage.append(dom.empty);
   dom.container.replaceChildren();
   dom.container.classList.remove('sheet-spread');
   dom.stage.classList.remove('has-document');
@@ -330,36 +383,40 @@ export async function navigateDest(dest) {
 // =====================================================================
 // Remembers which point of the document sits in the middle of the workspace, so a
 // window resize or the sidebar opening keeps the page where the eye was.
-let anchor = null;
 function captureAnchor() {
   if (!S.doc || !dom.container.offsetWidth) return;
-  anchor = {
+  cur.anchor = {
     cx: (dom.viewport.scrollLeft + dom.viewport.clientWidth / 2 - dom.container.offsetLeft) / dom.container.offsetWidth,
     cy: (dom.viewport.scrollTop + dom.viewport.clientHeight / 2 - dom.container.offsetTop) / Math.max(1, dom.container.offsetHeight),
   };
 }
 function restoreAnchor() {
+  const anchor = cur.anchor;
   if (!S.doc || !anchor) return;
   dom.viewport.scrollLeft = dom.container.offsetLeft + anchor.cx * dom.container.offsetWidth - dom.viewport.clientWidth / 2;
   dom.viewport.scrollTop = dom.container.offsetTop + anchor.cy * dom.container.offsetHeight - dom.viewport.clientHeight / 2;
 }
 export function preserveCenter(fn) {
-  captureAnchor();
+  for (const p of panes) withPane(p, captureAnchor);
   fn();
   syncViewportSizeVars();
-  restoreAnchor();
+  for (const p of panes) withPane(p, restoreAnchor);
   scheduleRender();
 }
 
+// Each pane carries its own size, which the page stage uses for its scroll margins.
 export function syncViewportSizeVars() {
-  document.documentElement.style.setProperty('--vp-w', `${dom.viewport.clientWidth || innerWidth}px`);
-  document.documentElement.style.setProperty('--vp-h', `${dom.viewport.clientHeight || innerHeight}px`);
+  for (const p of panes) {
+    p.vp.style.setProperty('--vp-w', `${p.vp.clientWidth || innerWidth}px`);
+    p.vp.style.setProperty('--vp-h', `${p.vp.clientHeight || innerHeight}px`);
+  }
 }
 
 function buildLayout() {
-  renderGen++;
-  if (io) io.disconnect();
-  near.clear();
+  const p = cur;
+  p.gen++;
+  if (p.io) p.io.disconnect();
+  p.near.clear();
   for (const c of dom.container.children) c._task?.cancel();
   dom.container.replaceChildren();
   const doc = S.doc;
@@ -383,8 +440,11 @@ function buildLayout() {
   });
   doc.view.lastTurnedSlot = -1;
   dom.container.append(frag);
-  io = new IntersectionObserver(onIntersect, { root: dom.viewport, rootMargin: '1000px 400px' });
-  for (const c of dom.container.children) io.observe(c);
+  p.io = new IntersectionObserver((entries) => {
+    for (const e of entries) { if (e.isIntersecting) p.near.add(e.target); else p.near.delete(e.target); }
+    scheduleRender();
+  }, { root: p.vp, rootMargin: '1000px 400px' });
+  for (const c of dom.container.children) p.io.observe(c);
   emit('cards-built');
 }
 
@@ -397,6 +457,7 @@ function makeCard(doc, n) {
   const card = document.createElement('div');
   card.className = 'page-card';
   card.dataset.page = String(n);
+  card._doc = doc;
   card.innerHTML = CARD_HTML;
   card._zoom = null;
   sizeCard(card, doc);
@@ -430,13 +491,6 @@ function keepPageInPlace(fn) {
   scheduleRender();
 }
 
-function onIntersect(entries) {
-  for (const e of entries) {
-    if (e.isIntersecting) near.add(e.target);
-    else near.delete(e.target);
-  }
-  scheduleRender();
-}
 
 // ---------- appearance baked into the page pixels ----------
 // Dark mode and Reduce contrast are applied to each page's canvas after it is drawn,
@@ -479,36 +533,38 @@ export function scheduleRender() {
 }
 
 function pump() {
-  const doc = S.doc;
-  if (!doc) return;
   const now = performance.now();
   if (now < zoomBusyUntil) { setTimeout(scheduleRender, zoomBusyUntil - now + 10); return; }
-  const z = doc.view.zoom;
   const look = lookKey();
-  const vr = dom.viewport.getBoundingClientRect();
-  const cy = vr.top + vr.height / 2;
-  const cx = vr.left + vr.width / 2;
-  const todo = [...near]
-    .filter((c) => c.isConnected && (c._zoom !== z || c._look !== look) && !c._busy)
-    .map((c) => {
-      const r = c.getBoundingClientRect();
-      return { c, d: Math.hypot((r.top + r.bottom) / 2 - cy, ((r.left + r.right) / 2 - cx) * 0.3) };
-    })
-    .sort((a, b) => a.d - b.d);
-  while (activeRenders < 2 && todo.length) renderCard(todo.shift().c);
-  trimRendered();
+  for (const p of [cur, ...panes.filter((q) => q !== cur)]) {
+    const doc = p.doc;
+    if (!doc) continue;
+    const z = doc.view.zoom;
+    const vr = p.vp.getBoundingClientRect();
+    const cy = vr.top + vr.height / 2;
+    const cx = vr.left + vr.width / 2;
+    const todo = [...p.near]
+      .filter((c) => c.isConnected && (c._zoom !== z || c._look !== look) && !c._busy)
+      .map((c) => {
+        const r = c.getBoundingClientRect();
+        return { c, d: Math.hypot((r.top + r.bottom) / 2 - cy, ((r.left + r.right) / 2 - cx) * 0.3) };
+      })
+      .sort((a, b) => a.d - b.d);
+    while (activeRenders < 2 && todo.length) renderCard(todo.shift().c, p);
+    trimRendered(p);
+  }
 }
 
-async function renderCard(card) {
-  const doc = S.doc;
-  const gen = renderGen;
+async function renderCard(card, p = cur) {
+  const doc = p.doc;
+  const gen = p.gen;
   const z = doc.view.zoom;
   const n = Number(card.dataset.page);
   card._busy = true;
   activeRenders++;
   try {
     const page = await doc.pdf.getPage(n);
-    if (gen !== renderGen || !card.isConnected) return;
+    if (gen !== p.gen || !card.isConnected) return;
     const base = page.getViewport({ scale: z });
     let os = outScale();
     if (base.width * base.height * os * os > MAX_CANVAS_PIXELS) os = Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height));
@@ -522,7 +578,7 @@ async function renderCard(card) {
     card._task = task;
     await task.promise;
     card._task = null;
-    if (gen !== renderGen || !card.isConnected || doc.view.zoom !== z) return;
+    if (gen !== p.gen || !card.isConnected || doc.view.zoom !== z) return;
     const look = lookKey();
     applyLook(canvas);
     const old = card.querySelector('.pdf-canvas');
@@ -539,7 +595,7 @@ async function renderCard(card) {
       tc = await page.getTextContent();
       doc.text[n - 1] = tc;
     }
-    if (gen !== renderGen || doc.view.zoom !== z || !card.isConnected) return;
+    if (gen !== p.gen || doc.view.zoom !== z || !card.isConnected) return;
     tdiv.replaceChildren();
     const tl = new pdfjsLib.TextLayer({ textContentSource: tc, container: tdiv, viewport: base });
     card._textLayer = tl;
@@ -548,7 +604,7 @@ async function renderCard(card) {
     eoc.className = 'endOfContent';
     tdiv.append(eoc);
     if (!card._links) buildLinks(card, page);
-    applyHighlights(card);
+    if (doc === S.doc) applyHighlights(card);
     emit('card-rendered', card);
   } catch (err) {
     if (err?.name !== 'RenderingCancelledException') console.warn('Render failed on page', n, err);
@@ -559,13 +615,13 @@ async function renderCard(card) {
   }
 }
 
-function trimRendered() {
-  const all = [...dom.container.children];
-  let excess = all.filter((c) => c._zoom != null).length - MAX_RENDERED;
+function trimRendered(p) {
+  const all = [...p.container.children];
+  let excess = all.filter((c) => c._zoom != null).length - maxRendered();
   if (excess <= 0) return;
   for (const c of all) {
     if (excess <= 0) break;
-    if (c._zoom != null && !near.has(c) && !c._busy) { unrenderCard(c); excess--; }
+    if (c._zoom != null && !p.near.has(c) && !c._busy) { unrenderCard(c); excess--; }
   }
 }
 
@@ -754,11 +810,6 @@ function pageChanged(doc, showPill, quiet) {
 }
 
 let lastScroll = { t: 0, top: 0 };
-let scrollRaf = 0;
-dom.viewport.addEventListener('scroll', () => {
-  if (scrollRaf) return;
-  scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; trackCurrentPage(); captureAnchor(); });
-}, { passive: true });
 
 function trackCurrentPage() {
   const doc = S.doc;
@@ -1113,7 +1164,7 @@ function revealPendingMatch(card) {
     behavior: 'smooth',
   });
 }
-on('card-rendered', (card) => { if (find.pending) revealPendingMatch(card); });
+on('card-rendered', (card) => { if (find.pending && card._doc === S.doc) revealPendingMatch(card); });
 
 export function openFind() {
   if (!S.doc) return;
@@ -1337,7 +1388,8 @@ async function copyRegion(pageNum, card, nx, ny, nw, nh) {
 let pan = null;
 let selecting = null;
 
-dom.viewport.addEventListener('mousedown', (e) => {
+dom.workspace.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('.vp')) return;
   if (!S.doc) return;
   if (e.button === 1) e.preventDefault(); // no autoscroll
   if (e.button !== 0 && e.button !== 1) return;
@@ -1442,7 +1494,7 @@ function queueZoom(factor, x, y) {
   clearTimeout(wheelHistTimer);
   wheelHistTimer = setTimeout(() => { pushHistory(); if (S.doc) toast(`${Math.round(S.doc.view.zoom * 100)}%`, { duration: 900 }); }, 280);
 }
-dom.viewport.addEventListener('wheel', (e) => {
+dom.workspace.addEventListener('wheel', (e) => {
   if (!S.doc) return;
   if (e.ctrlKey || e.metaKey) {
     e.preventDefault();
@@ -1460,22 +1512,22 @@ dom.viewport.addEventListener('wheel', (e) => {
 // Two-finger pinch on a touch screen.
 let touchPinch = null;
 const touchDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-dom.viewport.addEventListener('touchstart', (e) => {
+dom.workspace.addEventListener('touchstart', (e) => {
   if (!S.doc || e.touches.length !== 2) return;
   touchPinch = { d: touchDist(e.touches), z: S.doc.view.zoom };
 }, { passive: true });
-dom.viewport.addEventListener('touchmove', (e) => {
+dom.workspace.addEventListener('touchmove', (e) => {
   if (!touchPinch || e.touches.length !== 2 || !S.doc) return;
   e.preventDefault();
   const x = (e.touches[0].clientX + e.touches[1].clientX) / 2, y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
   const target = touchPinch.z * touchDist(e.touches) / touchPinch.d;
   queueZoom(target / (S.doc.view.zoom * (pinch ? pinch.factor : 1)), x, y);
 }, { passive: false });
-dom.viewport.addEventListener('touchend', (e) => { if (e.touches.length < 2) touchPinch = null; });
+dom.workspace.addEventListener('touchend', (e) => { if (e.touches.length < 2) touchPinch = null; });
 
 window.addEventListener('resize', () => {
   syncViewportSizeVars();
-  restoreAnchor();
+  for (const p of panes) withPane(p, restoreAnchor);
   reanchorLoupeBox();
   scheduleRender();
 });
@@ -1535,39 +1587,282 @@ let deskRaf = 0;
 export function syncDesk() {
   cancelAnimationFrame(deskRaf);
   deskRaf = requestAnimationFrame(() => {
-    const vp = dom.viewport;
-    const follow = S.deskFollow && !!S.doc;
-    vp.classList.toggle('desk-follow', follow);
     document.documentElement.dataset.desk = S.deskFollow ? 'follow' : 'still';
-    if (!follow) { dom.container.style.removeProperty('--page-gap'); return; }
-    const z = S.doc.view.zoom;
-    const first = dom.container.firstElementChild;
-    const d0 = S.doc.dims[Number(first?.dataset.page || 1) - 1];
-    // A4 pages: use the drawn (rounded) page size so the lines sit exactly on the edges.
-    const w = first && isA4(d0) ? first.offsetWidth : A4.w * z;
-    const h = first && isA4(d0) ? first.offsetHeight : A4.h * z;
-    const gx = w / 10, gy = h / 14;
-    dom.container.style.setProperty('--page-gap', `${gy / 4}px`);
-    let ox = 0, oy = 0;
-    if (first) {
-      const vr = vp.getBoundingClientRect(), r = first.getBoundingClientRect();
-      ox = r.left - vr.left + vp.scrollLeft - vp.clientLeft;
-      oy = r.top - vr.top + vp.scrollTop - vp.clientTop;
-    }
-    const mod = (a, m) => ((a % m) + m) % m;
-    vp.style.setProperty('--gx', `${gx}px`); vp.style.setProperty('--gy', `${gy}px`);
-    vp.style.setProperty('--mx', `${gx / 4}px`); vp.style.setProperty('--my', `${gy / 4}px`);
-    vp.style.setProperty('--ox', `${mod(ox, gx)}px`); vp.style.setProperty('--oy', `${mod(oy, gy)}px`);
+    for (const p of panes) deskFor(p);
   });
+}
+function deskFor(p) {
+  const vp = p.vp;
+  const follow = S.deskFollow && !!p.doc;
+  vp.classList.toggle('desk-follow', follow);
+  if (!follow) { p.container.style.removeProperty('--page-gap'); return; }
+  const z = p.doc.view.zoom;
+  const first = p.container.firstElementChild;
+  const d0 = p.doc.dims[Number(first?.dataset.page || 1) - 1];
+  // A4 pages: use the drawn (rounded) page size so the lines sit exactly on the edges.
+  const w = first && isA4(d0) ? first.offsetWidth : A4.w * z;
+  const h = first && isA4(d0) ? first.offsetHeight : A4.h * z;
+  const gx = w / 10, gy = h / 14;
+  p.container.style.setProperty('--page-gap', `${gy / 4}px`);
+  let ox = 0, oy = 0;
+  if (first) {
+    const vr = vp.getBoundingClientRect(), r = first.getBoundingClientRect();
+    ox = r.left - vr.left + vp.scrollLeft - vp.clientLeft;
+    oy = r.top - vr.top + vp.scrollTop - vp.clientTop;
+  }
+  const mod = (a, m) => ((a % m) + m) % m;
+  vp.style.setProperty('--gx', `${gx}px`); vp.style.setProperty('--gy', `${gy}px`);
+  vp.style.setProperty('--mx', `${gx / 4}px`); vp.style.setProperty('--my', `${gy / 4}px`);
+  vp.style.setProperty('--ox', `${mod(ox, gx)}px`); vp.style.setProperty('--oy', `${mod(oy, gy)}px`);
 }
 export function setDeskFollow(on) {
   S.deskFollow = !!on;
   syncDesk();
   emit('settings-changed');
 }
-new ResizeObserver(syncDesk).observe(dom.container);
-new ResizeObserver(syncDesk).observe(dom.viewport);
-new MutationObserver(syncDesk).observe(dom.container, { childList: true, attributes: true, attributeFilter: ['class'] });
+const deskRO = new ResizeObserver(syncDesk);
+const deskMO = new MutationObserver(syncDesk);
+function watchDesk(p) {
+  deskRO.observe(p.container); deskRO.observe(p.vp);
+  deskMO.observe(p.container, { childList: true, attributes: true, attributeFilter: ['class'] });
+}
+watchDesk(cur);
 on('cards-resized', syncDesk);
 on('zoom-changed', syncDesk);
 syncDesk();
+
+
+// =====================================================================
+// Side by side: show, hide, move and focus panes
+// =====================================================================
+function syncPaneMarks() {
+  document.body.classList.toggle('multi-pane', panes.length > 1);
+  for (const p of panes) {
+    p.el.classList.toggle('is-active', p === cur);
+    p.el.querySelector('.pane-name').textContent = p.doc ? p.doc.name : '';
+    p.el.querySelector('.pane-tag').title = p.doc ? p.doc.path : '';
+  }
+}
+
+// Makes another pane the active one. The pages stay as they are: nothing is redrawn.
+export function focusPane(p) {
+  if (!p || p === cur || !panes.includes(p)) return;
+  if (S.doc) { saveViewState(S.doc); flushNotes(S.doc); }
+  closeLoupe();
+  exitCopyCaptureMode(true);
+  clearAllHighlights();
+  cur = p; S.pane = p; S.doc = p.doc;
+  find.matches = []; find.index = -1;
+  syncPaneMarks();
+  if (S.doc) backend.setTitle(`${S.doc.name} — NiSH PDF Viewer`).catch(() => {});
+  emit('doc-activated', S.doc);
+  emit('page-changed');
+  if (S.findOpen && dom.findInput.value.trim()) runSearch(dom.findInput.value.trim(), false);
+  scheduleRender();
+}
+
+function createPane() {
+  const el = document.createElement('div');
+  el.className = 'pane';
+  el.innerHTML = '<main class="vp" tabindex="-1"><div class="pages-stage"><div class="pages-container"></div></div></main>';
+  const p = newPane(el);
+  watchDesk(p);
+  return p;
+}
+
+function addPaneTag(p) {
+  const tag = el2('div', 'pane-tag chrome-card');
+  const grip = el2('span', 'handle');
+  grip.title = 'Drag to move';
+  grip.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg>';
+  const name = el2('span', 'pane-name');
+  const hide = el2('button', 'btn');
+  hide.type = 'button';
+  hide.setAttribute('aria-label', 'Take out of view (stays in working memory)');
+  hide.title = 'Take out of view';
+  hide.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
+  hide.addEventListener('click', (e) => { e.stopPropagation(); hidePane(p.doc); });
+  tag.addEventListener('mousedown', (e) => e.stopPropagation());
+  grip.addEventListener('pointerdown', (e) => { if (p.doc) startDocDrag(e, p.doc); });
+  tag.append(grip, name, hide);
+  p.el.append(tag);
+}
+function el2(tag, cls) { const n = document.createElement(tag); n.className = cls; return n; }
+
+// Fits every file to its pane after panes were added or taken away.
+function relayoutPanes(refit) {
+  syncPaneMarks();
+  syncViewportSizeVars();
+  if (refit) {
+    for (const p of panes) {
+      if (!p.doc) continue;
+      withPane(p, () => {
+        const fit = computeFitZoom();
+        if (Math.abs(fit - p.doc.view.zoom) >= 0.002) setZoom(fit, { quiet: true, recordHistory: false, settle: 0 });
+        centerContainerInViewport(p.doc.view.sheet ? 'center' : 'page');
+      });
+    }
+  } else {
+    for (const p of panes) withPane(p, restoreAnchor);
+  }
+  syncDesk();
+  scheduleRender();
+  emit('docs-changed');
+}
+
+// Shows an open file in a new pane at slot `at` (default: right of the active pane).
+export function showBeside(doc, at = panes.indexOf(cur) + 1) {
+  if (!doc) return false;
+  const shown = panes.find((p) => p.doc === doc);
+  if (shown) { movePane(shown, at); return true; }
+  if (!cur.doc) { activateDoc(doc); return true; }
+  if (panes.length >= MAX_PANES) { toast('Up to four files side by side'); return false; }
+  at = clamp(at, 0, panes.length);
+  for (const q of panes) withPane(q, captureAnchor);
+  const p = createPane();
+  dom.workspace.insertBefore(p.el, panes[at]?.el || dom.dropHint);
+  panes.splice(at, 0, p);
+  syncViewportSizeVars();
+  if (S.doc) { saveViewState(S.doc); flushNotes(S.doc); }
+  cur = p; S.pane = p; S.doc = null;
+  activateDoc(doc);
+  relayoutPanes(true);
+  return true;
+}
+
+// Takes a file out of view; it stays open in working memory.
+export function hidePane(doc) {
+  const p = panes.find((q) => q.doc === doc);
+  if (!p || panes.length < 2) return;
+  if (p === cur) saveViewState(doc);
+  else doc.view.anchor = p.anchor ? { ...p.anchor } : null;
+  flushNotes(doc);
+  dropPane(p);
+}
+
+function dropPane(p) {
+  const i = panes.indexOf(p);
+  if (i < 0 || panes.length < 2) return;
+  p.gen++;
+  p.io?.disconnect();
+  p.near.clear();
+  for (const c of p.container.children) c._task?.cancel();
+  panes.splice(i, 1);
+  if (dom.empty.parentElement && p.el.contains(dom.empty)) panes[0].stage.append(dom.empty);
+  p.el.remove();
+  if (p === cur) {
+    cur = null;
+    const next = panes[Math.min(i, panes.length - 1)];
+    cur = next; S.pane = next; S.doc = next.doc;
+    syncPaneMarks();
+    emit('doc-activated', S.doc);
+    emit('page-changed');
+  }
+  relayoutPanes(true);
+}
+
+// Moves a pane to slot `at` (0 = leftmost).
+export function movePane(p, at) {
+  const from = panes.indexOf(p);
+  if (from < 0) return;
+  at = clamp(at, 0, panes.length);
+  if (at === from || at === from + 1) return;
+  for (const q of panes) withPane(q, captureAnchor);
+  panes.splice(from, 1);
+  const to = at > from ? at - 1 : at;
+  panes.splice(to, 0, p);
+  dom.workspace.insertBefore(p.el, panes[to + 1]?.el || dom.dropHint);
+  relayoutPanes(false);
+}
+
+// Puts a file into pane p in place of what it shows.
+function replaceInPane(p, doc) {
+  const shown = panes.find((q) => q.doc === doc);
+  if (shown === p) { focusPane(p); return; }
+  if (shown) { // swap the two panes
+    const a = panes.indexOf(p), b = panes.indexOf(shown);
+    movePane(shown, a + (b < a ? 1 : 0));
+    movePane(p, b + (a < b ? 1 : 0));
+    focusPane(shown);
+    return;
+  }
+  focusPane(p);
+  activateDoc(doc);
+  relayoutPanes(true);
+}
+
+// The first click, scroll or touch in another pane makes it the active one, before
+// anything else handles the event.
+function focusFromEvent(e) {
+  const p = e.target.closest?.('.pane')?._pane;
+  if (p && p !== cur && p.doc) focusPane(p);
+}
+dom.workspace.addEventListener('pointerdown', focusFromEvent, true);
+dom.workspace.addEventListener('wheel', focusFromEvent, { capture: true, passive: true });
+dom.workspace.addEventListener('touchstart', focusFromEvent, { capture: true, passive: true });
+
+// ---------- dragging a file onto the workspace ----------
+// Drop on a pane's left or right third to show the file beside it, or in the middle
+// to show it there instead.
+export function dropTargetAt(x, y, doc) {
+  const wr = dom.workspace.getBoundingClientRect();
+  if (x < wr.left || x > wr.right || y < wr.top || y > wr.bottom) return null;
+  const p = panes.find((q) => { const r = q.el.getBoundingClientRect(); return x >= r.left && x < r.right; }) || panes[panes.length - 1];
+  const r = p.el.getBoundingClientRect();
+  const shown = panes.find((q) => q.doc === doc);
+  const canAdd = !!shown || panes.length < MAX_PANES;
+  let side = 'center';
+  if (p.doc && (x < r.left + r.width / 3)) side = 'left';
+  else if (p.doc && (x > r.right - r.width / 3)) side = 'right';
+  if (shown === p) side = 'self';
+  return { pane: p, side, canAdd, rect: r, wr };
+}
+export function showDropHint(t) {
+  const h = dom.dropHint;
+  if (!t || t.side === 'self') { h.classList.add('hidden'); return; }
+  const { rect: r, wr } = t;
+  let left = r.left, width = r.width;
+  if (t.side === 'left') width = r.width / 2;
+  if (t.side === 'right') { left = r.left + r.width / 2; width = r.width / 2; }
+  const full = t.side !== 'center' && !t.canAdd;
+  h.classList.toggle('full', full);
+  Object.assign(h.style, { left: `${left - wr.left + 6}px`, top: '6px', width: `${width - 12}px`, height: `${wr.height - 12}px` });
+  $('drop-hint-label').textContent = full ? 'Up to four side by side' : t.side === 'center' ? (t.pane.doc ? 'Show here' : 'Show') : t.side === 'left' ? 'Show beside, on the left' : 'Show beside, on the right';
+  h.classList.remove('hidden');
+}
+export function dropDoc(t, doc) {
+  showDropHint(null);
+  if (!t || t.side === 'self') return;
+  const i = panes.indexOf(t.pane);
+  if (t.side === 'center') replaceInPane(t.pane, doc);
+  else if (t.canAdd) showBeside(doc, t.side === 'left' ? i : i + 1);
+}
+// Drag from a handle (a pane's tag); the sidebar uses dropTargetAt / dropDoc directly.
+function startDocDrag(e, doc) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const h = e.currentTarget;
+  h.setPointerCapture(e.pointerId);
+  let moved = false, t = null;
+  const sx = e.clientX, sy = e.clientY;
+  const move = (ev) => {
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+    moved = true;
+    document.body.classList.add('dragging-doc');
+    t = dropTargetAt(ev.clientX, ev.clientY, doc);
+    showDropHint(t);
+  };
+  const up = () => {
+    h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+    document.body.classList.remove('dragging-doc');
+    if (moved) dropDoc(t, doc); else showDropHint(null);
+  };
+  h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+}
+syncPaneMarks();
+
+// Moves the pane showing doc to slot `at` (used by the sidebar's workspace group).
+export function moveDocPane(doc, at) {
+  const p = panes.find((q) => q.doc === doc);
+  if (p) movePane(p, at);
+}

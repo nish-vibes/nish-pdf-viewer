@@ -7,7 +7,7 @@ import { loadSettings, loadRecent, flushNotes, flushAllNotes } from './library.j
 import {
   openPath, closeDoc, activateDoc, stepPage, goToPage, openPageInput, scrollBy, toggleFitView, fitAndCenter,
   toggleSheetReader, setZoom, toggleFind, closeFind, undoView, redoView, printDoc, enterCopyCaptureMode,
-  exitCopyCaptureMode, closeLoupe, syncViewportSizeVars, pushHistory, getCard,
+  exitCopyCaptureMode, closeLoupe, syncViewportSizeVars, pushHistory, getCard, showBeside, hidePane, docsInView,
 } from './viewer.js';
 import {
   syncAppearance, initReduceContrastTable, generatePaperTexture, refreshBindingHints, startLaserLoop,
@@ -139,7 +139,7 @@ function copySelection() {
 
 function selectAllText() {
   const range = document.createRange();
-  range.selectNodeContents($('pages-container'));
+  range.selectNodeContents(S.pane.container);
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(range);
@@ -250,7 +250,7 @@ async function init() {
   }
   const files = await backend.startupFiles().catch(() => []);
   for (const f of files) await openPath(f);
-  window.__nish = { S, openPath, closeDoc, activateDoc, goToPage, run, getCard, handleDroppedPaths, onQuitRequested };
+  window.__nish = { S, openPath, closeDoc, activateDoc, goToPage, run, getCard, handleDroppedPaths, onQuitRequested, showBeside, hidePane, docsInView };
 }
 
 init();

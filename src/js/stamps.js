@@ -6,7 +6,7 @@ import { on } from './bus.js';
 import { markNotesChanged } from './library.js';
 import { backend } from './backend.js';
 
-const container = $('pages-container');
+const cont = () => S.pane.container; // the active pane's pages
 const pop = $('stamp-pop');
 const playBtn = $('sp-play');
 const audio = new Audio();
@@ -18,13 +18,13 @@ let drag = null;
 
 const stamps = () => S.doc?.notes?.stamps || [];
 const findStamp = (id) => stamps().find((s) => s.id === id);
-const stampEl = (id) => container.querySelector(`.audio-stamp[data-id="${id}"]`);
+const stampEl = (id) => cont().querySelector(`.audio-stamp[data-id="${id}"]`);
 
 function renderStamps() {
-  container.querySelectorAll('.audio-stamp').forEach((e) => e.remove());
+  cont().querySelectorAll('.audio-stamp').forEach((e) => e.remove());
   if (!S.doc) return;
   for (const s of stamps()) {
-    const card = container.querySelector(`.page-card[data-page="${s.page}"]`);
+    const card = cont().querySelector(`.page-card[data-page="${s.page}"]`);
     if (!card) continue;
     const b = document.createElement('button');
     b.type = 'button';
@@ -124,7 +124,7 @@ export function closeStampPopover() {
 }
 export const isStampPopoverOpen = () => !!openId;
 
-$('viewport').addEventListener('scroll', placePopover, { passive: true });
+document.addEventListener('scroll', placePopover, { passive: true, capture: true });
 window.addEventListener('resize', placePopover);
 pop.addEventListener('mousedown', (e) => e.stopPropagation());
 document.addEventListener('mousedown', (e) => {
@@ -169,7 +169,7 @@ function stopAudio() {
 
 function syncUi() {
   const playing = !audio.paused && !audio.ended;
-  container.querySelectorAll('.audio-stamp').forEach((el) => {
+  cont().querySelectorAll('.audio-stamp').forEach((el) => {
     el.classList.toggle('is-playing', playing && el.dataset.id === activeId);
   });
   if (!openId) return;

@@ -5,7 +5,8 @@ import { $, el, svgIcon, ICONS, toast, prettyCombo, formatBytes, relativeDay, co
 import { on, emit } from './bus.js';
 import { saveSettings, markNotesChanged, flushNotes } from './library.js';
 import { backend } from './backend.js';
-import { activateDoc, closeDoc, moveDoc, openPath, goToPage, pinPagePill, hidePagePill, preserveCenter, pushHistory, setDeskFollow, syncDesk } from './viewer.js';
+import { activateDoc, closeDoc, moveDoc, openPath, goToPage, pinPagePill, hidePagePill, preserveCenter, pushHistory, setDeskFollow, syncDesk,
+  docsInView, docInView, showBeside, hidePane, moveDocPane, dropTargetAt, showDropHint, dropDoc } from './viewer.js';
 
 const dom = {
   hud: $('top-hud-wrap'),
@@ -308,40 +309,84 @@ on('outline-loaded', (doc) => { if (S.sidebarOpen && doc === S.doc) renderBookma
 on('recent-changed', () => { renderRecent(); renderEmptyRecent(); });
 on('page-changed', () => { if (S.sidebarOpen) markCurrentBookmark(); });
 
+// Two groups: files shown in the workspace (up to four, side by side) and files that
+// are open but not on screen ("working memory"). Drag a file's handle onto the
+// workspace to show it beside another file or in its place.
 function renderOpenList() {
+  const inView = docsInView();
+  const memory = S.docs.filter((d) => !inView.includes(d));
+  const multi = inView.length > 1;
   const list = $('sb-open');
   list.replaceChildren();
-  $('sb-open-count').textContent = String(S.docs.length);
-  if (!S.docs.length) { list.append(el('div', { class: 'sb-empty', text: 'No files open' })); return; }
-  S.docs.forEach((doc, i) => {
-    const handle = el('span', { class: 'handle', 'aria-hidden': 'true', title: 'Drag to reorder' });
-    handle.append(svgIcon(ICONS.grip));
-    const close = el('button', { class: 'btn row-x', type: 'button', 'aria-label': `Close ${doc.name}` });
-    close.append(svgIcon(ICONS.x));
-    close.addEventListener('click', (e) => { e.stopPropagation(); closeDoc(doc); });
-    const row = el('div', {
-      class: `row${doc === S.doc ? ' current' : ''}`, role: 'listitem', tabindex: '0', title: doc.path,
-      'aria-current': doc === S.doc ? 'true' : null,
-      'aria-label': `${doc.name}, ${doc.numPages} pages. Alt+Up or Alt+Down moves it.`,
-    }, handle, el('span', { class: 'nm', text: doc.name }), el('span', { class: 'mt hide-on-hover', text: `${doc.numPages} p` }), close);
-    row.addEventListener('click', () => activateDoc(doc));
-    row.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') activateDoc(doc);
-      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        e.preventDefault();
-        e.stopPropagation();
-        const to = e.key === 'ArrowUp' ? i - 1 : i + 2;
-        moveDoc(i, Math.max(0, Math.min(S.docs.length, to)));
-        requestAnimationFrame(() => $('sb-open').children[Math.max(0, e.key === 'ArrowUp' ? i - 1 : i + 1)]?.focus());
-      }
-      if (e.key === 'Delete') { e.stopPropagation(); closeDoc(doc); }
-    });
-    // Drag to reorder, from the handle only (pointer events: HTML5 drag and drop is
-    // unavailable on Windows while native file dropping is on).
-    handle.addEventListener('pointerdown', (e) => startRowDrag(e, i, row));
-    list.append(row);
-  });
+  $('sb-open-count').textContent = String(inView.length);
+  if (!inView.length) list.append(el('div', { class: 'sb-empty', text: 'No files open' }));
+  inView.forEach((doc) => list.append(docRow(doc, 'view', multi)));
+  const mem = $('sb-mem');
+  mem.replaceChildren();
+  $('sb-mem-count').textContent = String(memory.length);
+  $('sb-mem-wrap').classList.toggle('hidden', !memory.length);
+  memory.forEach((doc) => mem.append(docRow(doc, 'memory', multi)));
 }
+
+function docRow(doc, kind, multi) {
+  const handle = el('span', { class: 'handle', 'aria-hidden': 'true', title: 'Drag onto the pages to show it there or beside, or drag to reorder' });
+  handle.append(svgIcon(ICONS.grip));
+  const close = el('button', { class: 'btn row-x', type: 'button', 'aria-label': `Close ${doc.name}`, title: 'Close' });
+  close.append(svgIcon(ICONS.x));
+  close.addEventListener('click', (e) => { e.stopPropagation(); closeDoc(doc); });
+  const extra = [];
+  if (kind === 'memory') {
+    const beside = el('button', { class: 'btn row-x row-act', type: 'button', 'aria-label': `Show ${doc.name} beside`, title: 'Show beside (Ctrl+click)' });
+    beside.append(svgIcon(ICONS.columns));
+    beside.addEventListener('click', (e) => { e.stopPropagation(); showBeside(doc); });
+    extra.push(beside);
+  } else if (multi) {
+    const out = el('button', { class: 'btn row-x row-act', type: 'button', 'aria-label': `Take ${doc.name} out of view`, title: 'Take out of view' });
+    out.append(svgIcon(ICONS.eyeOff));
+    out.addEventListener('click', (e) => { e.stopPropagation(); hidePane(doc); });
+    extra.push(out);
+  }
+  const row = el('div', {
+    class: `row${doc === S.doc ? ' current' : ''}`, role: 'listitem', tabindex: '0', title: doc.path,
+    'aria-current': doc === S.doc ? 'true' : null,
+    'aria-label': `${doc.name}, ${doc.numPages} pages.${kind === 'memory' ? ' Ctrl+Enter shows it beside.' : ''} Alt+Up or Alt+Down moves it.`,
+  }, handle, el('span', { class: 'nm', text: doc.name }), el('span', { class: 'mt hide-on-hover', text: `${doc.numPages} p` }), ...extra, close);
+  row._doc = doc;
+  row.addEventListener('click', (e) => {
+    if (row._dragged) { row._dragged = false; return; } // the click that ends a drag
+    if (e.ctrlKey && kind === 'memory') showBeside(doc); else activateDoc(doc);
+  });
+  row.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { if (e.ctrlKey && kind === 'memory') showBeside(doc); else activateDoc(doc); }
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      e.stopPropagation();
+      reorderWithin(kind, doc, e.key === 'ArrowUp' ? -1 : 1);
+    }
+    if (e.key === 'Delete') { e.stopPropagation(); closeDoc(doc); }
+  });
+  // Drag from the handle only (pointer events: HTML5 drag and drop is unavailable on
+  // Windows while native file dropping is on).
+  handle.addEventListener('pointerdown', (e) => startRowDrag(e, doc, row, kind));
+  return row;
+}
+
+// Up/down inside a group: the workspace group orders the panes left to right.
+function reorderWithin(kind, doc, dir) {
+  if (kind === 'view') {
+    const docs = docsInView();
+    const i = docs.indexOf(doc);
+    moveDocPane(doc, dir < 0 ? i - 1 : i + 2);
+  } else {
+    const docs = S.docs.filter((d) => !docInView(d));
+    const i = docs.indexOf(doc);
+    const target = docs[dir < 0 ? i - 1 : i + 2] || null;
+    if (dir < 0 && i === 0) return;
+    moveDoc(S.docs.indexOf(doc), target ? S.docs.indexOf(target) : S.docs.length);
+  }
+  requestAnimationFrame(() => [...document.querySelectorAll('#sidebar .row')].find((r) => r._doc === doc)?.focus());
+}
+
 let dropline = null;
 function showDropline(row, after) {
   if (!dropline) dropline = el('div', { class: 'dropline', 'aria-hidden': 'true' });
@@ -349,36 +394,58 @@ function showDropline(row, after) {
 }
 function removeDropline() { dropline?.remove(); }
 
-function startRowDrag(e, from, row) {
+function startRowDrag(e, doc, row, kind) {
   if (e.button !== 0) return;
   e.preventDefault();
   e.stopPropagation();
   const handle = e.currentTarget;
   handle.setPointerCapture(e.pointerId);
-  const rows = () => [...$('sb-open').querySelectorAll('.row')];
-  let target = from;
+  const listEl = kind === 'view' ? $('sb-open') : $('sb-mem');
+  const rows = () => [...listEl.querySelectorAll('.row')];
+  let target = null; // { list: index } or { workspace: drop target }
   let moved = false;
-  const sy = e.clientY;
+  const sx = e.clientX, sy = e.clientY;
   const move = (ev) => {
-    if (!moved && Math.abs(ev.clientY - sy) < 4) return;
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
     moved = true;
     row.classList.add('dragging');
-    const list = rows();
-    target = list.length;
-    for (let k = 0; k < list.length; k++) {
-      const r = list[k].getBoundingClientRect();
-      if (ev.clientY < r.top + r.height / 2) { target = k; break; }
+    document.body.classList.add('dragging-doc');
+    const sbr = dom.sidebar.getBoundingClientRect();
+    if (S.sidebarOpen && ev.clientX <= sbr.right) {
+      showDropHint(null);
+      const list = rows();
+      let k = list.length;
+      for (let j = 0; j < list.length; j++) {
+        const r = list[j].getBoundingClientRect();
+        if (ev.clientY < r.top + r.height / 2) { k = j; break; }
+      }
+      target = { list: k };
+      if (!list.length) { removeDropline(); return; }
+      if (k < list.length) showDropline(list[k], false); else showDropline(list[list.length - 1], true);
+    } else {
+      removeDropline();
+      const t = dropTargetAt(ev.clientX, ev.clientY, doc);
+      target = t ? { workspace: t } : null;
+      showDropHint(t);
     }
-    if (target < list.length) showDropline(list[target], false);
-    else showDropline(list[list.length - 1], true);
   };
   const up = () => {
     handle.removeEventListener('pointermove', move);
     handle.removeEventListener('pointerup', up);
     handle.removeEventListener('pointercancel', up);
     row.classList.remove('dragging');
+    document.body.classList.remove('dragging-doc');
     removeDropline();
-    if (moved) moveDoc(from, target);
+    showDropHint(null);
+    if (moved) { row._dragged = true; setTimeout(() => { row._dragged = false; }, 0); }
+    if (!moved || !target) return;
+    if (target.workspace) { dropDoc(target.workspace, doc); return; }
+    const list = rows().map((r) => r._doc);
+    if (kind === 'view') moveDocPane(doc, target.list);
+    else {
+      const before = list[target.list] || null;
+      moveDoc(S.docs.indexOf(doc), before ? S.docs.indexOf(before) : S.docs.length);
+    }
   };
   handle.addEventListener('pointermove', move);
   handle.addEventListener('pointerup', up);
@@ -857,8 +924,8 @@ function fitHud() {
   const leftEdge = S.sidebarOpen ? $('sidebar').getBoundingClientRect().right + 12 : 12;
   const rightEdge = innerWidth - (innerWidth - island.offsetLeft) - 12;
   hudWrap.style.maxWidth = `${Math.max(200, rightEdge - leftEdge)}px`;
-  hudWrap.classList.remove('c1', 'c2', 'c3', 'c4');
-  for (const lvl of ['c1', 'c2', 'c3', 'c4']) {
+  hudWrap.classList.remove('c0', 'c1', 'c2', 'c3', 'c4');
+  for (const lvl of ['c0', 'c1', 'c2', 'c3', 'c4']) {
     if (hudBar.scrollWidth <= hudBar.clientWidth + 1) break;
     hudWrap.classList.add(lvl);
   }

@@ -27,7 +27,9 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 - **Scribble (S):** pen, highlighter and eraser on a separate layer.
 - **Audio stamps:** pin an audio file to a spot on a page. Click the speaker for play/pause, restart, 80% or 100% speed and a bar to jump within the recording. Drag it to move it.
 - **Presenting:** laser pointer on Space (hold, or tap to toggle), plus the Shift+drag zoom loupe and Ctrl+C magnifier copy.
-- **Sidebar (Ctrl+B):** open files you can reorder by dragging the handle, the PDF's bookmarks, and recent files. It opens by itself when you open a second PDF.
+- **Side by side:** up to four PDFs next to each other, each with its own scroll, zoom and page. Drag a file's handle from the sidebar onto the pages: the left or right third shows it beside that file, the middle shows it there instead. Or Ctrl+click it, or use its "Show beside" button. Click a pane to make it active; the header and all tools act on it. Hover a pane for its name, a handle to move it and × to take it out of view.
+- **Sidebar (Ctrl+B):** "In workspace view" lists the files on screen, "In working memory" the files that are open but not shown. Then the PDF's bookmarks and recent files. It opens by itself when you open a second PDF.
+- **Header:** every button shows its label when the window is wide enough; labels fold into icons as it narrows.
 - **Appearance:** Light, Night and Dark (dark inverts the page), Candlelight with an intensity slider (hover the candle button), and Reduce contrast. The last appearance is remembered.
 - **Print and export:** the printer button opens Print, Export PDF with scribbles and Export NiSH bundle.
 - **Change bindings (Ctrl+,):** every shortcut can be changed. Also at the bottom of the sidebar.
@@ -75,7 +77,7 @@ python -m http.server 8123
 # open http://127.0.0.1:8123/src/index.html?open=/test-fixtures/etude-48.pdf
 ```
 
-`tests/` has Playwright checks for every feature (`npm i -D playwright`, then `node tests/ui.cjs`).
+`tests/` has Playwright checks for every feature (`npm i -D playwright`, then `node tests/ui.cjs`, `tests/ui-extra.cjs` and `tests/ui-panes.cjs`).
 
 ## Built with
 

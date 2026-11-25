@@ -52,13 +52,13 @@ const check = (name, ok, extra = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} 
   // 5. second file opens the sidebar
   await S(() => __nish.openPath('/test-fixtures/setlist-3.pdf'));
   await page.waitForTimeout(800);
-  check('sidebar opens with two files', await S(() => document.body.classList.contains('sidebar-open') && document.querySelectorAll('#sb-open .row').length === 2));
+  check('sidebar opens with two files (one in view, one in working memory)', await S(() => document.body.classList.contains('sidebar-open') && document.querySelectorAll('#sb-open .row').length === 1 && document.querySelectorAll('#sb-mem .row').length === 1));
   check('setlist (3 pages) does not remember page', !(await S(() => localStorage.getItem(`nish.notes.${__nish.S.doc.fingerprint}`))));
   await shot('f02-sidebar-setlist');
   const centered = await S(() => { const vp = document.getElementById('viewport').getBoundingClientRect(); const c = document.querySelector('.page-card').getBoundingClientRect(); return c.left < vp.left + vp.width / 2 && c.right > vp.left + vp.width / 2; });
   check('page stays centred when the sidebar opens', centered);
   // switch back via sidebar
-  await page.click('#sb-open .row:first-child');
+  await page.click('#sb-mem .row:first-child');
   await page.waitForTimeout(700);
   check('switch back keeps page', (await S(() => __nish.S.doc.name)) === 'etude-48.pdf' && (await S(() => __nish.S.doc.view.page)) === 3);
   const bm = await S(() => [...document.querySelectorAll('#sb-bookmarks .row')].map((r) => r.textContent));
