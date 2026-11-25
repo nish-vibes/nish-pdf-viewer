@@ -1427,15 +1427,28 @@ window.addEventListener('mouseup', (e) => {
   }
 });
 
-// Ctrl+wheel zooms around the cursor; Shift+wheel scrolls sideways.
+// Ctrl+wheel and touchpad pinch zoom around the cursor; Shift+wheel scrolls sideways.
+// A touchpad pinch arrives as Ctrl+wheel with small, fractional steps; a mouse wheel
+// sends whole notches (about 100). Steps are added up and applied once per frame.
 let wheelHistTimer = null;
+let pinch = null; // { factor, x, y, raf }
+function queueZoom(factor, x, y) {
+  if (!pinch) pinch = { factor: 1, x, y, raf: 0 };
+  pinch.factor *= factor; pinch.x = x; pinch.y = y;
+  if (!pinch.raf) pinch.raf = requestAnimationFrame(() => {
+    const p = pinch; pinch = null;
+    if (S.doc) setZoom(S.doc.view.zoom * p.factor, { anchorX: p.x, anchorY: p.y, recordHistory: false, quiet: true, settle: 120 });
+  });
+  clearTimeout(wheelHistTimer);
+  wheelHistTimer = setTimeout(() => { pushHistory(); if (S.doc) toast(`${Math.round(S.doc.view.zoom * 100)}%`, { duration: 900 }); }, 280);
+}
 dom.viewport.addEventListener('wheel', (e) => {
   if (!S.doc) return;
   if (e.ctrlKey || e.metaKey) {
     e.preventDefault();
-    setZoom(S.doc.view.zoom * Math.exp(-e.deltaY * 0.0018), { anchorX: e.clientX, anchorY: e.clientY, recordHistory: false });
-    clearTimeout(wheelHistTimer);
-    wheelHistTimer = setTimeout(pushHistory, 280);
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    const isPinch = e.deltaMode === 0 && (!Number.isInteger(dy) || Math.abs(dy) < 50);
+    queueZoom(Math.exp(-dy * (isPinch ? 0.01 : 0.0018)), e.clientX, e.clientY);
     return;
   }
   if (e.shiftKey) {
@@ -1443,6 +1456,22 @@ dom.viewport.addEventListener('wheel', (e) => {
     dom.viewport.scrollLeft += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
   }
 }, { passive: false });
+
+// Two-finger pinch on a touch screen.
+let touchPinch = null;
+const touchDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+dom.viewport.addEventListener('touchstart', (e) => {
+  if (!S.doc || e.touches.length !== 2) return;
+  touchPinch = { d: touchDist(e.touches), z: S.doc.view.zoom };
+}, { passive: true });
+dom.viewport.addEventListener('touchmove', (e) => {
+  if (!touchPinch || e.touches.length !== 2 || !S.doc) return;
+  e.preventDefault();
+  const x = (e.touches[0].clientX + e.touches[1].clientX) / 2, y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+  const target = touchPinch.z * touchDist(e.touches) / touchPinch.d;
+  queueZoom(target / (S.doc.view.zoom * (pinch ? pinch.factor : 1)), x, y);
+}, { passive: false });
+dom.viewport.addEventListener('touchend', (e) => { if (e.touches.length < 2) touchPinch = null; });
 
 window.addEventListener('resize', () => {
   syncViewportSizeVars();
@@ -1492,3 +1521,53 @@ export async function printDoc() {
     setTimeout(() => { dom.printRoot.replaceChildren(); urls.forEach((u) => URL.revokeObjectURL(u)); }, 1000);
   }
 }
+
+
+// =====================================================================
+// Workspace grid. "Follow": the grid moves and scales with the pages and lines up with
+// an A4 sheet (10 x 14 squares of about 21 mm, quartered); pages are spaced one small
+// square apart so every page edge lands on a line. "Still": a fixed grid that does not
+// move or zoom.
+// =====================================================================
+const A4 = { w: 595.28, h: 841.89 }; // points, = pdf.js size at zoom 1
+const isA4 = (d) => d && Math.abs(d.w - A4.w) < 3 && Math.abs(d.h - A4.h) < 3;
+let deskRaf = 0;
+export function syncDesk() {
+  cancelAnimationFrame(deskRaf);
+  deskRaf = requestAnimationFrame(() => {
+    const vp = dom.viewport;
+    const follow = S.deskFollow && !!S.doc;
+    vp.classList.toggle('desk-follow', follow);
+    document.documentElement.dataset.desk = S.deskFollow ? 'follow' : 'still';
+    if (!follow) { dom.container.style.removeProperty('--page-gap'); return; }
+    const z = S.doc.view.zoom;
+    const first = dom.container.firstElementChild;
+    const d0 = S.doc.dims[Number(first?.dataset.page || 1) - 1];
+    // A4 pages: use the drawn (rounded) page size so the lines sit exactly on the edges.
+    const w = first && isA4(d0) ? first.offsetWidth : A4.w * z;
+    const h = first && isA4(d0) ? first.offsetHeight : A4.h * z;
+    const gx = w / 10, gy = h / 14;
+    dom.container.style.setProperty('--page-gap', `${gy / 4}px`);
+    let ox = 0, oy = 0;
+    if (first) {
+      const vr = vp.getBoundingClientRect(), r = first.getBoundingClientRect();
+      ox = r.left - vr.left + vp.scrollLeft - vp.clientLeft;
+      oy = r.top - vr.top + vp.scrollTop - vp.clientTop;
+    }
+    const mod = (a, m) => ((a % m) + m) % m;
+    vp.style.setProperty('--gx', `${gx}px`); vp.style.setProperty('--gy', `${gy}px`);
+    vp.style.setProperty('--mx', `${gx / 4}px`); vp.style.setProperty('--my', `${gy / 4}px`);
+    vp.style.setProperty('--ox', `${mod(ox, gx)}px`); vp.style.setProperty('--oy', `${mod(oy, gy)}px`);
+  });
+}
+export function setDeskFollow(on) {
+  S.deskFollow = !!on;
+  syncDesk();
+  emit('settings-changed');
+}
+new ResizeObserver(syncDesk).observe(dom.container);
+new ResizeObserver(syncDesk).observe(dom.viewport);
+new MutationObserver(syncDesk).observe(dom.container, { childList: true, attributes: true, attributeFilter: ['class'] });
+on('cards-resized', syncDesk);
+on('zoom-changed', syncDesk);
+syncDesk();

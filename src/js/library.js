@@ -105,6 +105,7 @@ export async function loadSettings() {
         reduceContrast: !!s.reduceContrast,
         candleIntensity: Number.isFinite(s.candleIntensity) ? s.candleIntensity : 1,
         mode: MODES.includes(s.mode) ? s.mode : null,
+        desk: s.desk === 'still' ? 'still' : 'follow',
         bindings: s.bindings || {},
       };
     }
@@ -113,6 +114,7 @@ export async function loadSettings() {
   S.reduceContrast = S.settings.reduceContrast;
   S.candleIntensity = S.settings.candleIntensity ?? 1;
   if (S.settings.mode) S.mode = S.settings.mode;
+  S.deskFollow = S.settings.desk !== 'still';
 }
 
 export const saveSettings = debounce(() => {
@@ -120,6 +122,7 @@ export const saveSettings = debounce(() => {
   S.settings.reduceContrast = S.reduceContrast;
   S.settings.candleIntensity = S.candleIntensity;
   S.settings.mode = S.mode;
+  S.settings.desk = S.deskFollow ? 'follow' : 'still';
   backend.writeStore('settings', JSON.stringify(S.settings)).catch(() => {});
 }, 300);
 

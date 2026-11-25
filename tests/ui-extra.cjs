@@ -115,11 +115,52 @@ const out = []; const check = (n, ok, x='') => out.push(`${ok?'PASS':'FAIL'}  ${
   await page.click('#btn-file'); await page.waitForTimeout(150);
   check('composer and key show again after reopening', (await page.inputValue('#fp-composer')) === 'Sor' && (await page.inputValue('#fp-key')) === 'E minor', `${await page.inputValue('#fp-composer')} | ${await page.inputValue('#fp-key')}`);
   await page.keyboard.press('Escape');
-  // windowed: a visible title bar with the window buttons; narrow windows keep the header inside
-  await page.setViewportSize({ width: 600, height: 700 }); await page.waitForTimeout(400);
-  await page.mouse.move(300, 60); await page.waitForTimeout(400);
-  check('header fits a narrow window', await S(() => { const b = document.getElementById('top-hud-bar'); return b.scrollWidth <= b.clientWidth + 1; }));
+  // narrow windows: the header folds up, stays clear of the window buttons and sits level with them
+  for (const w of [1400, 760, 560]) {
+    await page.setViewportSize({ width: w, height: 700 }); await page.waitForTimeout(400);
+    await page.mouse.move(w - 40, 20); await page.waitForTimeout(450);
+    const r = await S(() => { const b = document.getElementById('top-hud-bar'), h = b.getBoundingClientRect(), i = document.getElementById('win-island').getBoundingClientRect(); return { fits: b.scrollWidth <= b.clientWidth + 1, clear: h.right <= i.left - 4, level: Math.abs(h.top - i.top) < 0.5 && Math.abs(h.height - i.height) < 0.5 }; });
+    check(`header at ${w}px fits, sits level with the window buttons and clear of them`, r.fits && r.clear && r.level, JSON.stringify(r));
+  }
   await page.setViewportSize({ width: 1400, height: 900 }); await page.waitForTimeout(300);
+  // Escape minimises once nothing is open
+  await page.mouse.move(700, 450); await page.waitForTimeout(200);
+  const min0 = await S(() => window.__nishMock.minimized || 0);
+  await page.mouse.move(700, 30); await page.waitForTimeout(250);
+  await page.click('#btn-print'); await page.waitForTimeout(100);
+  await page.keyboard.press('Escape');
+  check('Escape closes an open menu first', (await S(() => window.__nishMock.minimized || 0)) === min0 && await S(() => document.getElementById('print-menu').classList.contains('hidden')));
+  await page.keyboard.press('Escape');
+  check('Escape then minimises the window', (await S(() => window.__nishMock.minimized || 0)) === min0 + 1);
+  // touchpad pinch (small Ctrl+wheel steps) zooms smoothly around the pointer
+  await page.mouse.move(700, 450);
+  const zA = await S(() => __nish.S.doc.view.zoom);
+  for (let k = 0; k < 8; k++) { await S(() => document.getElementById('viewport').dispatchEvent(new WheelEvent('wheel', { deltaY: -3.7, ctrlKey: true, clientX: 700, clientY: 450, bubbles: true, cancelable: true }))); await page.waitForTimeout(16); }
+  await page.waitForTimeout(250);
+  const zB = await S(() => __nish.S.doc.view.zoom);
+  check('touchpad pinch zooms in', zB > zA * 1.25 && zB < zA * 1.45, `${zA} -> ${zB}`);
+  await page.keyboard.press('Control+0'); await page.waitForTimeout(400);
+  // workspace grid: follows the pages, lined up with A4-sized squares; or stays still
+  const grid = () => S(() => { const v = document.getElementById('viewport'), cs = getComputedStyle(v), vr = v.getBoundingClientRect();
+    const mx = parseFloat(cs.getPropertyValue('--mx')), my = parseFloat(cs.getPropertyValue('--my')), ox = parseFloat(cs.getPropertyValue('--ox')), oy = parseFloat(cs.getPropertyValue('--oy'));
+    const on = (a, m) => { const r = ((a % m) + m) % m; return Math.min(r, m - r) < 0.6; };
+    const cards = [...document.querySelectorAll('.page-card')].slice(0, 3);
+    return { follow: v.classList.contains('desk-follow'), attach: cs.backgroundAttachment, aligned: cards.every((c) => { const r = c.getBoundingClientRect(); return on(r.left - vr.left + v.scrollLeft - ox, mx) && on(r.top - vr.top + v.scrollTop - oy, my) && on(r.right - vr.left + v.scrollLeft - ox, mx); }) }; });
+  let g = await grid();
+  check('grid follows the pages by default and every page edge sits on a line', g.follow && g.attach.startsWith('local') && g.aligned, JSON.stringify(g));
+  await page.keyboard.press('Control+='); await page.waitForTimeout(500);
+  g = await grid();
+  check('grid stays lined up after zooming', g.aligned, JSON.stringify(g));
+  await page.keyboard.press('Control+0'); await page.waitForTimeout(300);
+  await S(() => __nish.run('sidebar'));
+  await page.waitForTimeout(300);
+  await page.click('#sb-desk [data-desk="still"]'); await page.waitForTimeout(500);
+  g = await grid();
+  check('"Stays still" keeps the grid fixed', !g.follow && g.attach.startsWith('scroll'), JSON.stringify(g));
+  check('grid choice is saved', (await S(() => JSON.parse(window.__nishMock.store?.settings || window.__nishMock.writes?.settings || '{}').desk || __nish.S.settings.desk)) === 'still');
+  await page.click('#sb-desk [data-desk="follow"]'); await page.waitForTimeout(200);
+  await S(() => __nish.run('sidebar'));
+  await page.waitForTimeout(300);
   // window island and background mode
   await page.mouse.move(1380, 20); await page.waitForTimeout(200);
   check('window buttons appear at the top right', await S(() => document.getElementById('win-island').classList.contains('visible')));

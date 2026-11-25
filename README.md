@@ -20,6 +20,8 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 ## What it does
 
 - **Reading:** pages draw only when they come into view, so 500-page files open as fast as 5-page ones. Find searches the whole document.
+- **Zoom:** pinch on the touchpad or touch screen, Ctrl+wheel, or Ctrl+= / Ctrl+-.
+- **Workspace grid:** by default it moves and zooms with the pages and lines up with an A4 sheet, so page edges sit on its lines. Set it to stay still at the bottom of the sidebar.
 - **Remembered page:** a PDF with more than 22 pages reopens where you left off. Zoom and sheet reader are never remembered.
 - **Sheet reader (M):** a two-page spread with staggered half-page turns, left to right.
 - **Scribble (S):** pen, highlighter and eraser on a separate layer.
@@ -29,7 +31,7 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 - **Appearance:** Light, Night and Dark (dark inverts the page), Candlelight with an intensity slider (hover the candle button), and Reduce contrast. The last appearance is remembered.
 - **Print and export:** the printer button opens Print, Export PDF with scribbles and Export NiSH bundle.
 - **Change bindings (Ctrl+,):** every shortcut can be changed. Also at the bottom of the sidebar.
-- **Window:** no title bar. Drag the top edge to move the window, double-click it to maximise. Minimise, full screen (F11) and close sit top right.
+- **Window:** no title bar. Drag the top edge to move the window, double-click it to maximise. Minimise, full screen (F11) and close sit top right, level with the header. Escape closes whatever is open, then minimises the window.
 - **Runs in the background:** Ctrl+Q, Ctrl+W and the close button hide the window and close the files, but the app keeps running in the notification area so the next PDF opens instantly. Right-click the tray icon → Quit to stop it completely.
 - **Metronome:** in the bottom-right corner.
 

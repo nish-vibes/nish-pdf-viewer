@@ -13,6 +13,7 @@ export const S = {
   candlelight: false,
   reduceContrast: false,
   candleIntensity: 1, // 0.2 – 1.6, 1 = the original look
+  deskFollow: true,   // workspace grid follows the pages (lined up with A4) or stays still
   sidebarOpen: false,
 
   // HUD
@@ -31,7 +32,7 @@ export const S = {
   laserX: -200, laserY: -200, laserTrail: [],
   windowControlsHot: false, fullscreen: false,
 
-  settings: { candlelight: false, reduceContrast: false, candleIntensity: 1, mode: null, bindings: {} },
+  settings: { candlelight: false, reduceContrast: false, candleIntensity: 1, mode: null, desk: 'follow', bindings: {} },
   recent: [],
 };
 

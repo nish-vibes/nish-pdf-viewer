@@ -5,7 +5,7 @@ import { $, el, svgIcon, ICONS, toast, prettyCombo, formatBytes, relativeDay, co
 import { on, emit } from './bus.js';
 import { saveSettings, markNotesChanged, flushNotes } from './library.js';
 import { backend } from './backend.js';
-import { activateDoc, closeDoc, moveDoc, openPath, goToPage, pinPagePill, hidePagePill, preserveCenter, pushHistory } from './viewer.js';
+import { activateDoc, closeDoc, moveDoc, openPath, goToPage, pinPagePill, hidePagePill, preserveCenter, pushHistory, setDeskFollow, syncDesk } from './viewer.js';
 
 const dom = {
   hud: $('top-hud-wrap'),
@@ -36,7 +36,11 @@ export function syncAppearance() {
   applyCandleIntensity();
   $('btn-contrast').setAttribute('aria-pressed', String(S.reduceContrast));
 }
-$('mode-tabs').querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+// In a very narrow window only the current mode shows; clicking it steps to the next one.
+$('mode-tabs').querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+  if ($('top-hud-wrap').classList.contains('c4') && b.dataset.mode === S.mode) setMode(MODES[(MODES.indexOf(S.mode) + 1) % MODES.length]);
+  else setMode(b.dataset.mode);
+}));
 export function setMode(m) {
   S.mode = m;
   try { localStorage.setItem('nish.mode', m); } catch (_) {}
@@ -845,12 +849,22 @@ window.addEventListener('resize', resizeLaserCanvas);
 // =====================================================================
 const hudWrap = $('top-hud-wrap');
 const hudBar = $('top-hud-bar');
+// The header is centred over the pages but never runs under the window buttons:
+// it gets the room between the left edge (or sidebar) and the buttons, and slides left
+// when centring would overlap them.
 function fitHud() {
-  hudWrap.classList.remove('c1', 'c2', 'c3');
-  for (const lvl of ['c1', 'c2', 'c3']) {
+  const island = $('win-island');
+  const leftEdge = S.sidebarOpen ? $('sidebar').getBoundingClientRect().right + 12 : 12;
+  const rightEdge = innerWidth - (innerWidth - island.offsetLeft) - 12;
+  hudWrap.style.maxWidth = `${Math.max(200, rightEdge - leftEdge)}px`;
+  hudWrap.classList.remove('c1', 'c2', 'c3', 'c4');
+  for (const lvl of ['c1', 'c2', 'c3', 'c4']) {
     if (hudBar.scrollWidth <= hudBar.clientWidth + 1) break;
     hudWrap.classList.add(lvl);
   }
+  const w = hudWrap.offsetWidth, center = hudWrap.offsetLeft; // offsetLeft ignores the -50% translate
+  const left = Math.max(leftEdge, Math.min(center - w / 2, rightEdge - w));
+  hudWrap.style.setProperty('--hud-shift', `${Math.round(center - w / 2 - left)}px`);
 }
 let fitRaf = 0;
 const scheduleFit = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(fitHud); };
@@ -860,3 +874,14 @@ new MutationObserver(() => {
   scheduleFit();
 }).observe(dom.docName, { childList: true, characterData: true, subtree: true });
 scheduleFit();
+
+
+// Workspace grid: follows the pages (lined up with A4) or stays still
+function syncDeskTabs() {
+  for (const b of document.querySelectorAll('#sb-desk [data-desk]')) b.setAttribute('aria-selected', String((b.dataset.desk === 'follow') === S.deskFollow));
+}
+for (const b of document.querySelectorAll('#sb-desk [data-desk]')) {
+  b.addEventListener('click', () => { setDeskFollow(b.dataset.desk === 'follow'); syncDeskTabs(); saveSettings(); });
+}
+on('settings-loaded', () => { syncDeskTabs(); syncDesk(); });
+syncDeskTabs();

@@ -154,7 +154,9 @@ function handleEscape() {
   if (S.findOpen) return closeFind();
   if (S.scribbling) return setScribbling(false);
   if (S.laserToggled || S.laserHeld) { S.laserToggled = false; S.laserHeld = false; return syncLaser(); }
+  // Nothing left to close: Escape minimises the window.
   dismissAllWorkspaceControls(S.pointerX, S.pointerY);
+  backend.winMinimize().catch(() => {});
 }
 
 window.addEventListener('keydown', (e) => {
@@ -233,6 +235,7 @@ async function init() {
   generatePaperTexture();
   await Promise.all([loadSettings(), loadRecent()]);
   syncAppearance();
+  emit('settings-loaded');
   refreshBindingHints();
   syncViewportSizeVars();
   startLaserLoop();

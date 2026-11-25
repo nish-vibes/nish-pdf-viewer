@@ -114,10 +114,18 @@ html, body {
     linear-gradient(to right, var(--grid-minor) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-minor) 1px, transparent 1px);
   background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px;
-  background-attachment: local;
+  background-attachment: scroll; /* "still": the grid stays put while pages move */
+  touch-action: pan-x pan-y; /* pinch is handled by the app */
   cursor: grab;
 }
 body.sidebar-open #viewport { left: calc(var(--sidebar-w) + 12px); }
+/* "follow": the grid scrolls and zooms with the pages and lines up with A4 */
+#viewport.desk-follow {
+  background-attachment: local;
+  background-size: var(--gx) var(--gy), var(--gx) var(--gy), var(--mx) var(--my), var(--mx) var(--my);
+  background-position: var(--ox) var(--oy);
+}
+#viewport.desk-follow #pages-container:not(.sheet-spread) { gap: var(--page-gap, 28px); }
 #viewport.is-panning { cursor: grabbing !important; }
 #viewport.is-zoom-selecting { cursor: crosshair !important; }
 body.scribbling #viewport { cursor: crosshair; }
@@ -204,13 +212,13 @@ body.viewport-panning .textLayer span { cursor: grabbing; }
 
 /* ---------- header ---------- */
 #top-hud-wrap {
-  position: fixed; top: calc(var(--titlebar-h) + 10px); left: 50%; transform: translate(-50%, -10px); z-index: 60;
+  position: fixed; top: calc(var(--titlebar-h) + 10px); left: 50%; transform: translate(calc(-50% - var(--hud-shift, 0px)), -6px); z-index: 60;
   opacity: 0; pointer-events: none; transition: opacity 120ms ease-out, transform 120ms ease-out;
   max-width: calc(100vw - 24px); display: flex; flex-direction: column; align-items: center; gap: 8px;
 }
 body.sidebar-open #top-hud-wrap { left: calc(50% + (var(--sidebar-w) + 12px) / 2); max-width: calc(100vw - var(--sidebar-w) - 36px); }
-#top-hud-wrap.visible { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); transition-duration: 150ms; }
-body.hud-dismissed #top-hud-wrap { opacity: 0 !important; pointer-events: none !important; transform: translate(-50%, -10px) !important; }
+#top-hud-wrap.visible { opacity: 1; pointer-events: auto; transform: translate(calc(-50% - var(--hud-shift, 0px)), 0); transition-duration: 150ms; }
+body.hud-dismissed #top-hud-wrap { opacity: 0 !important; pointer-events: none !important; transform: translate(calc(-50% - var(--hud-shift, 0px)), -6px) !important; }
 #top-hud-bar { display: inline-flex; align-items: center; gap: 2px; padding: 4px; white-space: nowrap; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 #top-hud-bar::-webkit-scrollbar { display: none; }
 #top-hud-bar > * { flex: none; }
@@ -223,6 +231,8 @@ body.hud-dismissed #top-hud-wrap { opacity: 0 !important; pointer-events: none !
 #top-hud-wrap.c3 .sep { display: none; }
 #top-hud-wrap.c3 #top-hud-bar .btn { min-width: 28px; padding: 0 6px; }
 #top-hud-wrap.c3 .tab { padding: 0 6px; }
+#top-hud-wrap.c4 #mode-tabs .tab[aria-selected="false"] { display: none; }
+#top-hud-wrap.c4 .btn-file { max-width: 64px; }
 .btn-file { max-width: 260px; padding: 0 8px 0 10px; min-width: 0; }
 #hud-doc-name { overflow: hidden; text-overflow: ellipsis; }
 #find-bar { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 6px; }
@@ -283,6 +293,9 @@ body.hud-dismissed #top-hud-wrap { opacity: 0 !important; pointer-events: none !
 .sb-open-btn { width: 100%; justify-content: space-between; background: var(--card); border: 1px solid var(--border); padding: 0 10px; margin-top: 8px; flex: none; }
 .sb-foot-btn { width: 100%; justify-content: space-between; padding: 0 10px; margin-top: 2px; flex: none; color: var(--muted-foreground); }
 .sb-foot-btn:hover { color: var(--foreground); }
+.sb-desk { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px 0 10px; margin-top: 8px; flex: none; }
+.sb-desk-label { font-size: 13px; color: var(--muted-foreground); }
+.sb-desk .tab { height: 26px; padding: 0 8px; font-size: 12px; }
 .row-inline { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---------- candlelight intensity ---------- */
