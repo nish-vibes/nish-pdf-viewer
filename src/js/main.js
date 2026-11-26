@@ -155,9 +155,10 @@ function handleEscape() {
   if (S.findOpen) return closeFind();
   if (S.scribbling) return setScribbling(false);
   if (S.laserToggled || S.laserHeld) { S.laserToggled = false; S.laserHeld = false; return syncLaser(); }
-  // Nothing left to close: Escape minimises the window.
+  // Nothing left to close: Escape leaves full screen, or minimises a window.
   dismissAllWorkspaceControls(S.pointerX, S.pointerY);
-  backend.winMinimize().catch(() => {});
+  if (S.fullscreen) toggleFullscreen();
+  else backend.winMinimize().catch(() => {});
 }
 
 window.addEventListener('keydown', (e) => {

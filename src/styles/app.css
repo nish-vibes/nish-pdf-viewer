@@ -355,6 +355,13 @@ html.is-fullscreen #win-island .icon-exit { display: block; }
 .empty-recent .grp { padding-left: 10px; }
 
 /* ---------- scribble tools ---------- */
+/* Hovering the left edge peeks a single icon that opens the sidebar. */
+#sb-peek {
+  position: fixed; left: 10px; top: 50%; z-index: 56; width: 40px; height: 40px; padding: 0; border-radius: var(--radius-md);
+  opacity: 0; transform: translateX(-14px); pointer-events: none; transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+#sb-peek.show { opacity: 1; transform: none; pointer-events: auto; }
+body.sidebar-open #sb-peek { display: none; }
 #scribble-tools { position: fixed; left: 16px; top: 50%; transform: translateY(-50%); z-index: 58; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; }
 body.sidebar-open #scribble-tools { left: calc(var(--sidebar-w) + 28px); }
 #scribble-tools .btn[data-tool][aria-pressed="true"] { background: var(--primary); box-shadow: 0 0 0 1px var(--input); }

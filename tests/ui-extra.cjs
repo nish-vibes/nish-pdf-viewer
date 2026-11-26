@@ -130,8 +130,24 @@ const out = []; const check = (n, ok, x='') => out.push(`${ok?'PASS':'FAIL'}  ${
   await page.click('#btn-print'); await page.waitForTimeout(100);
   await page.keyboard.press('Escape');
   check('Escape closes an open menu first', (await S(() => window.__nishMock.minimized || 0)) === min0 && await S(() => document.getElementById('print-menu').classList.contains('hidden')));
+  await S(() => { window.__fsCalls = 0; document.documentElement.requestFullscreen = async () => { window.__fsCalls++; }; window.__nish.S.fullscreen = true; document.documentElement.classList.add('is-fullscreen'); });
+  await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+  check('in full screen, Escape goes back to windowed', (await S(() => window.__nishMock.minimized || 0)) === min0 && await S(() => window.__fsCalls === 1 && !window.__nish.S.fullscreen && !document.documentElement.classList.contains('is-fullscreen')));
   await page.keyboard.press('Escape');
   check('Escape then minimises the window', (await S(() => window.__nishMock.minimized || 0)) === min0 + 1);
+  // the sidebar: a click on the pages closes it; hovering the left edge peeks an icon that opens it
+  await S(() => window.__nish.run('sidebar')); await page.waitForTimeout(300);
+  check('sidebar open', await S(() => window.__nish.S.sidebarOpen));
+  await page.mouse.click(900, 450); await page.waitForTimeout(400);
+  check('clicking the pages closes the sidebar', await S(() => !window.__nish.S.sidebarOpen));
+  await page.mouse.move(400, 450); await page.waitForTimeout(100);
+  check('no peek icon away from the edge', await S(() => !document.getElementById('sb-peek').classList.contains('show')));
+  await page.mouse.move(8, 500, { steps: 4 }); await page.waitForTimeout(250);
+  check('hovering the left edge peeks the sidebar icon', await S(() => document.getElementById('sb-peek').classList.contains('show')));
+  await page.mouse.move(30, 500, { steps: 3 }); await page.waitForTimeout(50);
+  await page.click('#sb-peek'); await page.waitForTimeout(400);
+  check('clicking the peek icon opens the sidebar', await S(() => window.__nish.S.sidebarOpen && !document.getElementById('sb-peek').classList.contains('show')));
+  await page.mouse.click(900, 450); await page.waitForTimeout(400);
   // touchpad pinch (small Ctrl+wheel steps) zooms smoothly around the pointer
   await page.mouse.move(700, 450);
   const zA = await S(() => __nish.S.doc.view.zoom);

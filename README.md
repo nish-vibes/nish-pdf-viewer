@@ -29,12 +29,12 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 - **Presenting:** laser pointer on Space (hold, or tap to toggle), plus the Shift+drag zoom loupe and Ctrl+C magnifier copy.
 - **Side by side:** up to four PDFs next to each other, each with its own scroll, zoom and page. Drag a file's handle from the sidebar onto the pages: the left or right third shows it beside that file, the middle shows it there instead. Or Ctrl+click it, or use its "Show beside" button. Click a pane to make it active; the header and all tools act on it. Hover a pane for its name, a handle to move it and × to take it out of view.
 - **Scrolling side by side:** the wheel scrolls the pane under the pointer; Alt+wheel scrolls all panes once. **Link scroll** (Ctrl+L, header button shown with two or more files) makes every scroll move all panes — hover it to choose by distance or by page (same page, same spot). Ctrl+wheel and pinch zoom the active pane.
-- **Sidebar (Ctrl+B):** "In workspace view" lists the files on screen, "In working memory" the files that are open but not shown. Then the PDF's bookmarks and recent files. It opens by itself when you open a second PDF.
+- **Sidebar (Ctrl+B):** "In workspace view" lists the files on screen, "In working memory" the files that are open but not shown. Then the PDF's bookmarks and recent files. It opens by itself when you open a second PDF; a click on the pages closes it. Hover the left edge for an icon that opens it.
 - **Header:** every button shows its label when the window is wide enough; labels fold into icons as it narrows.
 - **Appearance:** Light, Night and Dark (dark inverts the page), Candlelight with an intensity slider (hover the candle button), and Reduce contrast. The last appearance is remembered.
 - **Print and export:** the printer button opens Print, Export PDF with scribbles and Export NiSH bundle.
 - **Change bindings (Ctrl+,):** every shortcut can be changed. Also at the bottom of the sidebar.
-- **Window:** no title bar. Drag the top edge to move the window, double-click it to maximise. Minimise, full screen (F11) and close sit top right, level with the header. Escape closes whatever is open, then minimises the window.
+- **Window:** no title bar. Drag the top edge to move the window, double-click it to maximise. Minimise, full screen (F11) and close sit top right, level with the header. Escape closes whatever is open; then it leaves full screen, or minimises the window when windowed.
 - **Runs in the background:** Ctrl+Q, Ctrl+W and the close button hide the window and close the files, but the app keeps running in the notification area so the next PDF opens instantly. Right-click the tray icon → Quit to stop it completely.
 - **Metronome:** in the bottom-right corner.
 

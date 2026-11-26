@@ -994,3 +994,28 @@ for (const b of linkPop.querySelectorAll('[data-link]')) {
 on('docs-changed', () => { if (docsInView().length < 2 && S.linkScroll) { S.linkScroll = false; } syncLinkUi(); });
 on('settings-loaded', syncLinkUi);
 syncLinkUi();
+
+
+// ---------- sidebar: a click on the pages closes it; the left edge peeks an icon to open it ----------
+on('workspace-click', () => { if (S.sidebarOpen) setSidebar(false); });
+const peek = $('sb-peek');
+peek.append($('btn-sidebar').querySelector('svg').cloneNode(true));
+peek.addEventListener('click', () => { hidePeek(true); setSidebar(true); });
+let peekTimer = null;
+function showPeek(y) {
+  clearTimeout(peekTimer);
+  peek.style.top = `${Math.round(Math.max(70, Math.min(innerHeight - 60, y - 20)))}px`;
+  peek.classList.add('show');
+}
+function hidePeek(now = false) {
+  clearTimeout(peekTimer);
+  if (now) peek.classList.remove('show');
+  else peekTimer = setTimeout(() => peek.classList.remove('show'), 350);
+}
+window.addEventListener('mousemove', (e) => {
+  if (S.sidebarOpen || e.buttons || S.scribbling || document.body.classList.contains('viewport-panning')) { if (peek.classList.contains('show')) hidePeek(true); return; }
+  if (e.target === peek || peek.contains(e.target)) { clearTimeout(peekTimer); return; }
+  if (e.clientX <= 24 && e.clientY > 60) { if (!peek.classList.contains('show')) showPeek(e.clientY); else clearTimeout(peekTimer); }
+  else if (peek.classList.contains('show') && e.clientX > 70) hidePeek();
+}, { passive: true });
+document.documentElement.addEventListener('mouseleave', () => hidePeek());
