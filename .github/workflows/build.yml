@@ -76,3 +76,4 @@ jobs:
         with:
           name: NiSH-PDF-Viewer-portable
           path: out/NiSH-PDF-Viewer-portable.exe
+          retention-days: 7
