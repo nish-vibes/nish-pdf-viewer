@@ -16,7 +16,7 @@ const out = []; const check = (n, ok, x = '') => out.push(`${ok ? 'PASS' : 'FAIL
   await page.mouse.move(800, 20); await page.waitForTimeout(450);
   const lbl = () => S(() => [...document.querySelectorAll('#top-hud-bar .lbl')].map((l) => getComputedStyle(l).display !== 'none'));
   let shown = await lbl();
-  check('every header button shows its label when there is room', shown.length === 8 && shown.every(Boolean), JSON.stringify(shown));
+  check('every header button shows its label when there is room', shown.length === 9 && shown.every(Boolean), JSON.stringify(shown));
   await page.setViewportSize({ width: 1000, height: 900 }); await page.waitForTimeout(400);
   await page.mouse.move(500, 20); await page.waitForTimeout(400);
   shown = await lbl();

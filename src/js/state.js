@@ -13,6 +13,7 @@ export const S = {
   candlelight: false,
   reduceContrast: false,
   candleIntensity: 1, // 0.2 – 1.6, 1 = the original look
+  histSeq: 0,         // one timeline for undo: view changes and scribble strokes
   linkScroll: false,  // side by side: scrolling one pane scrolls them all
   linkMode: 'pixels', // 'pixels' (same distance) or 'pages' (same page and spot on it)
   deskFollow: true,   // workspace grid follows the pages (lined up with A4) or stays still
@@ -51,6 +52,10 @@ export const ACTIONS = [
   { id: 'fit', group: 'View', label: 'Fit page', keys: ['F'] },
   { id: 'sheetReader', group: 'View', label: 'Sheet reader', keys: ['M'] },
   { id: 'sidebar', group: 'View', label: 'Show sidebar', keys: ['Ctrl+B'] },
+  { id: 'rotateRight', group: 'View', label: 'Turn page right 90°', keys: [] },
+  { id: 'rotateLeft', group: 'View', label: 'Turn page left 90°', keys: [] },
+  { id: 'flipH', group: 'View', label: 'Mirror page (flip horizontally)', keys: [] },
+  { id: 'flipV', group: 'View', label: 'Page upside down (flip vertically)', keys: [] },
   { id: 'linkScroll', group: 'View', label: 'Link scrolling (side by side)', keys: ['Ctrl+L'] },
   { id: 'fullscreen', group: 'View', label: 'Full screen', keys: ['F11'] },
   { id: 'zoomIn', group: 'View', label: 'Zoom in', keys: ['Ctrl+=', 'Ctrl++'] },
@@ -66,7 +71,7 @@ export const ACTIONS = [
   { id: 'metronome', group: 'Tools', label: 'Start or stop metronome', keys: [] },
   { id: 'find', group: 'Tools', label: 'Find', keys: ['Ctrl+F'] },
   { id: 'magnifierCopy', group: 'Tools', label: 'Copy (magnifier when nothing is selected)', keys: ['Ctrl+C'] },
-  { id: 'undo', group: 'Tools', label: 'Undo (stroke while scribbling, view otherwise)', keys: ['Ctrl+Z'] },
+  { id: 'undo', group: 'Tools', label: 'Undo (strokes and view, newest first)', keys: ['Ctrl+Z'] },
   { id: 'redo', group: 'Tools', label: 'Redo', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'] },
 
   { id: 'open', group: 'Files', label: 'Open file', keys: ['Ctrl+O'] },

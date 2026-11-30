@@ -17,6 +17,7 @@ export function newNotes(doc) {
     meta: { composer: '', key: '', tags: [] },
     stamps: [],
     scribbles: {},
+    flips: {}, // page -> { r: 0|90|180|270, x: mirrored, y: upside down }
   };
 }
 
@@ -27,6 +28,7 @@ function normalizeNotes(n, doc) {
   if (!Array.isArray(out.meta.tags)) out.meta.tags = [];
   if (!Array.isArray(out.stamps)) out.stamps = [];
   if (!out.scribbles || typeof out.scribbles !== 'object') out.scribbles = {};
+  if (!out.flips || typeof out.flips !== 'object') out.flips = {};
   out.fingerprint = doc.fingerprint;
   out.fileName = doc.name;
   out.lastPath = doc.path;
@@ -60,7 +62,8 @@ export function hasContent(n) {
   const scribbles = Object.values(n.scribbles || {}).some((a) => Array.isArray(a) && a.length);
   const meta = n.meta && (n.meta.composer || n.meta.key || (n.meta.tags && n.meta.tags.length));
   const page = (n.pageCount || 0) >= REMEMBER_PAGE_MIN_PAGES && (n.lastPage || 1) > 1;
-  return scribbles || (n.stamps && n.stamps.length) || !!meta || page;
+  const flips = Object.keys(n.flips || {}).length > 0;
+  return scribbles || flips || (n.stamps && n.stamps.length) || !!meta || page;
 }
 
 async function writeNotes(doc) {
@@ -107,6 +110,10 @@ export async function loadSettings() {
         mode: MODES.includes(s.mode) ? s.mode : null,
         desk: s.desk === 'still' ? 'still' : 'follow',
         linkMode: s.linkMode === 'pages' ? 'pages' : 'pixels',
+        metroBpm: Number.isFinite(s.metroBpm) ? s.metroBpm : 90,
+        metroSig: typeof s.metroSig === 'string' ? s.metroSig : '4/4',
+        metroSigs: Array.isArray(s.metroSigs) ? s.metroSigs.filter((x) => typeof x === 'string').slice(0, 24) : [],
+        clock: s.clock && typeof s.clock === 'object' ? s.clock : null,
         bindings: s.bindings || {},
       };
     }

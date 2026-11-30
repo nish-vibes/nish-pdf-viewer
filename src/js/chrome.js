@@ -1,12 +1,12 @@
 // Chrome: the hover header, appearance, sidebar, file details, bindings, metronome
 // and laser pointer.
 import { S, HUD_TOP_MARGIN, HUD_HIDE_DELAY_MS, MODES, MODE_LABELS, ACTIONS, keysFor } from './state.js';
-import { $, el, svgIcon, ICONS, toast, prettyCombo, formatBytes, relativeDay, comboFromEvent } from './util.js';
+import { $, el, svgIcon, ICONS, toast, prettyCombo, formatBytes, relativeDay, comboFromEvent, clamp } from './util.js';
 import { on, emit } from './bus.js';
 import { saveSettings, markNotesChanged, flushNotes } from './library.js';
 import { backend } from './backend.js';
 import { activateDoc, closeDoc, moveDoc, openPath, goToPage, pinPagePill, hidePagePill, preserveCenter, pushHistory, setDeskFollow, syncDesk,
-  docsInView, docInView, showBeside, hidePane, moveDocPane, dropTargetAt, showDropHint, dropDoc } from './viewer.js';
+  docsInView, docInView, showBeside, hidePane, moveDocPane, dropTargetAt, showDropHint, dropDoc, flipPages } from './viewer.js';
 
 const dom = {
   hud: $('top-hud-wrap'),
@@ -154,7 +154,7 @@ const laserActive = () => S.laserToggled || S.laserHeld;
 function clearHudTimer() { if (S.hudHideTimer) { clearTimeout(S.hudHideTimer); S.hudHideTimer = null; } }
 
 function anyPanelOpen() {
-  return !$('link-pop').classList.contains('hidden') || S.findOpen || !dom.filePop.classList.contains('hidden') || !$('print-menu').classList.contains('hidden') || !$('candle-pop').classList.contains('hidden');
+  return !$('flip-menu').classList.contains('hidden') || !$('link-pop').classList.contains('hidden') || S.findOpen || !dom.filePop.classList.contains('hidden') || !$('print-menu').classList.contains('hidden') || !$('candle-pop').classList.contains('hidden');
 }
 
 function scheduleHudHide() {
@@ -274,7 +274,7 @@ export function refreshBindingHints() {
 on('doc-activated', (doc) => {
   dom.docName.textContent = doc ? doc.name : 'No file open';
   dom.btnFile.title = doc ? doc.path : '';
-  ['btn-sheet', 'btn-fit', 'btn-scribble', 'btn-stamp', 'btn-find', 'btn-print', 'btn-file'].forEach((id) => { $(id).disabled = !doc; });
+  ['btn-sheet', 'btn-fit', 'btn-flip', 'btn-scribble', 'btn-stamp', 'btn-find', 'btn-print', 'btn-file'].forEach((id) => { $(id).disabled = !doc; });
   $('btn-sheet').setAttribute('aria-pressed', String(!!doc?.view.sheet));
   closeFilePop();
   if (!doc) { S.hudDismissed = false; S.metroDismissed = false; }
@@ -761,29 +761,60 @@ $('bindings-backdrop').addEventListener('mousedown', (e) => { if (e.target.id ==
 // =====================================================================
 // Metronome (Web Audio look-ahead scheduler)
 // =====================================================================
-const TIME_SIGS = [4, 3, 2, 6];
-const metro = { playing: false, bpm: 90, sig: 0, beat: 0, ctx: null, next: 0, timer: null, taps: [] };
-
+// Time signatures: the five defaults plus any you type (remembered). Tempo counts the
+// bottom note, so 6/8 at 120 clicks six eighths at 120 per minute (accents on 1 and 4).
+const DEFAULT_SIGS = ['4/4', '3/4', '1/4', '6/8', '8/8'];
+const metro = { playing: false, bpm: 90, sig: '4/4', beat: 0, ctx: null, next: 0, timer: null, taps: [] };
+const sigBeats = (sig) => Number(sig.split('/')[0]) || 4;
+const customSigs = () => (Array.isArray(S.settings.metroSigs) ? S.settings.metroSigs : []);
+const allSigs = () => [...DEFAULT_SIGS, ...customSigs().filter((x) => !DEFAULT_SIGS.includes(x))];
+// "5" -> 5/4, "7/8" -> 7/8; top 1–32, bottom 1, 2, 4, 8, 16 or 32.
+function parseSig(text) {
+  const m = String(text).trim().match(/^(\d{1,2})\s*(?:\/\s*(\d{1,2}))?$/);
+  if (!m) return null;
+  const n = Number(m[1]), d = m[2] ? Number(m[2]) : 4;
+  if (n < 1 || n > 32 || ![1, 2, 4, 8, 16, 32].includes(d)) return null;
+  return `${n}/${d}`;
+}
+function accentOf(i) {
+  if (i === 0) return 2;
+  const [n, d] = metro.sig.split('/').map(Number);
+  return d === 8 && n % 3 === 0 && n > 3 && i % 3 === 0 ? 1 : 0; // compound time: lighter accent on each group
+}
+function setBpm(v) {
+  const n = Math.round(Number(v));
+  if (Number.isFinite(n) && n > 0) metro.bpm = clamp(n, 20, 300);
+  buildDots();
+  S.settings.metroBpm = metro.bpm; saveSettings();
+}
+function setSig(sig, remember = false) {
+  metro.sig = sig; metro.beat = 0;
+  if (remember && !allSigs().includes(sig)) { S.settings.metroSigs = [...customSigs(), sig]; }
+  S.settings.metroSig = sig; saveSettings();
+  buildDots();
+}
 function buildDots() {
   const box = $('metro-dots');
   box.replaceChildren();
-  for (let i = 0; i < TIME_SIGS[metro.sig]; i++) box.append(el('span', { class: 'metro-dot' }));
-  $('metro-sig').textContent = `${TIME_SIGS[metro.sig]}/4`;
-  $('metro-bpm-val').textContent = `${metro.bpm} BPM`;
+  const n = sigBeats(metro.sig);
+  for (let i = 0; i < Math.min(n, 16); i++) box.append(el('span', { class: 'metro-dot' }));
+  if (document.activeElement !== $('metro-sig')) $('metro-sig').value = metro.sig;
+  if (document.activeElement !== $('metro-bpm')) $('metro-bpm').value = String(metro.bpm);
 }
 function flashDot(i) {
   $('metro-dots').querySelectorAll('.metro-dot').forEach((d, idx) => {
     d.classList.remove('beat-accent', 'beat-regular');
-    if (idx === i) d.classList.add(i === 0 ? 'beat-accent' : 'beat-regular');
+    if (idx === i % 16) d.classList.add(accentOf(i) ? 'beat-accent' : 'beat-regular');
   });
 }
 function click(i, t) {
   const osc = metro.ctx.createOscillator();
   const g = metro.ctx.createGain();
   osc.type = 'triangle';
-  osc.frequency.setValueAtTime(i === 0 ? 1280 : 860, t);
+  const acc = accentOf(i);
+  osc.frequency.setValueAtTime(acc === 2 ? 1280 : acc === 1 ? 1040 : 860, t);
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(i === 0 ? 0.34 : 0.22, t + 0.004);
+  g.gain.exponentialRampToValueAtTime(acc === 2 ? 0.34 : acc === 1 ? 0.28 : 0.22, t + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
   osc.connect(g); g.connect(metro.ctx.destination);
   osc.start(t); osc.stop(t + 0.05);
@@ -795,7 +826,7 @@ function tick() {
   while (metro.next < metro.ctx.currentTime + 0.1) {
     click(metro.beat, metro.next);
     metro.next += spb;
-    metro.beat = (metro.beat + 1) % TIME_SIGS[metro.sig];
+    metro.beat = (metro.beat + 1) % sigBeats(metro.sig);
   }
 }
 export function stopMetronome() { if (metro.playing) toggleMetronome(); }
@@ -822,17 +853,73 @@ export function toggleMetronome() {
 }
 dom.metro.addEventListener('mousedown', (e) => e.stopPropagation());
 $('metro-play').addEventListener('click', toggleMetronome);
-$('metro-dec').addEventListener('click', () => { metro.bpm = Math.max(40, metro.bpm - 2); buildDots(); });
-$('metro-inc').addEventListener('click', () => { metro.bpm = Math.min(240, metro.bpm + 2); buildDots(); });
-$('metro-sig').addEventListener('click', () => { metro.sig = (metro.sig + 1) % TIME_SIGS.length; metro.beat = 0; buildDots(); });
+$('metro-dec').addEventListener('click', () => setBpm(metro.bpm - 1));
+$('metro-inc').addEventListener('click', () => setBpm(metro.bpm + 1));
+
+// Typed tempo: digits only, applied on Enter or when leaving the field; arrows step by 1.
+const bpmIn = $('metro-bpm');
+bpmIn.addEventListener('input', () => { bpmIn.value = bpmIn.value.replace(/\D/g, '').slice(0, 3); });
+bpmIn.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter') { setBpm(bpmIn.value); bpmIn.blur(); }
+  else if (e.key === 'Escape') { bpmIn.value = String(metro.bpm); bpmIn.blur(); }
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setBpm(metro.bpm + (e.key === 'ArrowUp' ? 1 : -1)); bpmIn.select(); }
+});
+bpmIn.addEventListener('focus', () => { bpmIn.select(); dom.metro.classList.add('expanded'); });
+bpmIn.addEventListener('blur', () => setBpm(bpmIn.value));
+
+// Time signature: type 5, 7/8 …, or pick from the list (defaults + ones you typed).
+const sigIn = $('metro-sig');
+const sigList = $('metro-sig-list');
+function renderSigList() {
+  const menu = sigList.querySelector('.menu');
+  menu.replaceChildren();
+  for (const sig of allSigs()) {
+    const custom = !DEFAULT_SIGS.includes(sig);
+    const item = el('button', { class: 'mi', type: 'button', role: 'option', 'aria-selected': String(sig === metro.sig) }, el('span', { text: sig }));
+    if (custom) {
+      const x = el('span', { class: 'x', title: 'Remove', 'aria-label': `Remove ${sig}`, text: '×' });
+      x.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); S.settings.metroSigs = customSigs().filter((c) => c !== sig); if (metro.sig === sig) setSig('4/4'); else saveSettings(); renderSigList(); });
+      item.append(x);
+    }
+    item.addEventListener('mousedown', (e) => { e.preventDefault(); sigIn.value = sig; setSig(sig); hideSigList(); sigIn.blur(); });
+    menu.append(item);
+  }
+}
+function showSigList() {
+  renderSigList();
+  sigList.classList.remove('hidden');
+  const r = sigIn.getBoundingClientRect();
+  sigList.style.left = `${Math.round(Math.min(innerWidth - sigList.offsetWidth - 12, r.left + r.width / 2 - sigList.offsetWidth / 2))}px`;
+  sigList.style.top = `${Math.round(r.top - sigList.offsetHeight - 8)}px`;
+}
+function hideSigList() { sigList.classList.add('hidden'); }
+function commitSig() {
+  const sig = parseSig(sigIn.value);
+  if (sig) setSig(sig, true);
+  else { if (sigIn.value.trim()) toast('Type a time signature like 4/4, 7/8 or 5'); sigIn.value = metro.sig; }
+}
+sigIn.addEventListener('input', () => { sigIn.value = sigIn.value.replace(/[^\d/]/g, '').slice(0, 5); });
+sigIn.addEventListener('focus', () => { sigIn.select(); dom.metro.classList.add('expanded'); showSigList(); });
+sigIn.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter') { commitSig(); hideSigList(); sigIn.blur(); }
+  else if (e.key === 'Escape') { sigIn.value = metro.sig; hideSigList(); sigIn.blur(); }
+});
+sigIn.addEventListener('blur', () => { hideSigList(); commitSig(); });
+sigList.addEventListener('mousedown', (e) => e.stopPropagation());
+on('settings-loaded', () => {
+  if (Number.isFinite(S.settings.metroBpm)) metro.bpm = clamp(Math.round(S.settings.metroBpm), 20, 300);
+  if (parseSig(S.settings.metroSig || '')) metro.sig = parseSig(S.settings.metroSig);
+  buildDots();
+});
 $('metro-tap').addEventListener('click', () => {
   const now = performance.now();
   metro.taps = metro.taps.filter((t) => now - t < 2500);
   metro.taps.push(now);
   if (metro.taps.length >= 2) {
     const avg = (metro.taps[metro.taps.length - 1] - metro.taps[0]) / (metro.taps.length - 1);
-    metro.bpm = Math.max(40, Math.min(240, Math.round(60000 / avg)));
-    buildDots();
+    setBpm(60000 / avg);
   }
 });
 buildDots();
@@ -1019,3 +1106,137 @@ window.addEventListener('mousemove', (e) => {
   else if (peek.classList.contains('show') && e.clientX > 70) hidePeek();
 }, { passive: true });
 document.documentElement.addEventListener('mouseleave', () => hidePeek());
+
+
+// ---------- Flip page menu: turn or mirror this page or all pages ----------
+const flipBtn = $('btn-flip');
+const flipMenu = $('flip-menu');
+let flipAll = false;
+function syncFlipScope() { for (const b of flipMenu.querySelectorAll('[data-scope]')) b.setAttribute('aria-selected', String((b.dataset.scope === 'all') === flipAll)); }
+export const isFlipMenuOpen = () => !flipMenu.classList.contains('hidden');
+export function openFlipMenu() {
+  if (!S.doc) return;
+  syncFlipScope();
+  hideTooltip();
+  flipMenu.classList.remove('hidden');
+  flipBtn.setAttribute('aria-expanded', 'true');
+  const r = flipBtn.getBoundingClientRect();
+  flipMenu.style.left = `${Math.round(Math.max(12, Math.min(innerWidth - flipMenu.offsetWidth - 12, r.left + r.width / 2 - flipMenu.offsetWidth / 2)))}px`;
+  flipMenu.style.top = `${Math.round(r.bottom + 10)}px`;
+  S.hudDismissed = false; S.hudShown = true;
+  updateHud();
+}
+export function closeFlipMenu() {
+  if (!isFlipMenuOpen()) return;
+  flipMenu.classList.add('hidden');
+  flipBtn.setAttribute('aria-expanded', 'false');
+  scheduleHudHide();
+  updateHud();
+}
+flipBtn.addEventListener('click', () => (isFlipMenuOpen() ? closeFlipMenu() : openFlipMenu()));
+flipMenu.addEventListener('mousedown', (e) => e.stopPropagation());
+for (const b of flipMenu.querySelectorAll('[data-scope]')) b.addEventListener('click', () => { flipAll = b.dataset.scope === 'all'; syncFlipScope(); });
+for (const b of flipMenu.querySelectorAll('[data-flip]')) b.addEventListener('click', () => flipPages(b.dataset.flip, flipAll)); // stays open for repeated turns
+document.addEventListener('mousedown', (e) => { if (isFlipMenuOpen() && !e.target.closest('#flip-menu, #btn-flip')) closeFlipMenu(); });
+on('workspace-click', closeFlipMenu);
+
+
+// =====================================================================
+// Clock overlay: digital or analog, with or without seconds; move it by its handle and
+// resize it from the corner. Remembered between sessions.
+// =====================================================================
+const clockEl = $('clock');
+const clockFace = clockEl.querySelector('.clock-face');
+const clockCfg = () => (S.settings.clock ||= { style: 'off', seconds: false, x: 0.97, y: 0.06, size: 40 });
+let clockTimer = null;
+function pad(n) { return String(n).padStart(2, '0'); }
+function analogSvg() {
+  let ticks = '';
+  for (let i = 0; i < 60; i += 5) {
+    const a = (i / 60) * Math.PI * 2, major = i % 15 === 0;
+    const r1 = major ? 38 : 41, r2 = 45;
+    ticks += `<line class="tick${major ? ' major' : ''}" x1="${50 + r1 * Math.sin(a)}" y1="${50 - r1 * Math.cos(a)}" x2="${50 + r2 * Math.sin(a)}" y2="${50 - r2 * Math.cos(a)}"/>`;
+  }
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">${ticks}<line class="hand hr" x1="50" y1="50" x2="50" y2="27" stroke-width="4.5"/><line class="hand min" x1="50" y1="50" x2="50" y2="14" stroke-width="3"/><line class="hand sec" x1="50" y1="58" x2="50" y2="10"/><circle cx="50" cy="50" r="2.6" fill="currentColor"/></svg>`;
+}
+function drawClock() {
+  const c = clockCfg();
+  const d = new Date();
+  const h = d.getHours(), m = d.getMinutes(), sec = d.getSeconds();
+  if (c.style === 'digital') {
+    clockFace.textContent = c.seconds ? `${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(h)}:${pad(m)}`;
+  } else if (c.style === 'analog') {
+    if (!clockFace.querySelector('svg')) clockFace.innerHTML = analogSvg();
+    const rot = (sel, deg) => clockFace.querySelector(sel).setAttribute('transform', `rotate(${deg} 50 50)`);
+    rot('.hr', (h % 12) * 30 + m * 0.5);
+    rot('.min', m * 6 + (c.seconds ? sec * 0.1 : 0));
+    const s = clockFace.querySelector('.sec');
+    s.style.display = c.seconds ? '' : 'none';
+    if (c.seconds) rot('.sec', sec * 6);
+  }
+  clockEl.setAttribute('aria-label', `Clock, ${pad(h)}:${pad(m)}`);
+}
+function placeClock() {
+  const c = clockCfg();
+  clockEl.style.setProperty('--clock', `${c.size}px`);
+  const w = clockEl.offsetWidth, h = clockEl.offsetHeight;
+  const x = clamp(c.x * innerWidth - w / 2, 8, innerWidth - w - 8);
+  const y = clamp(c.y * innerHeight - h / 2, 8, innerHeight - h - 8);
+  clockEl.style.left = `${Math.round(x)}px`;
+  clockEl.style.top = `${Math.round(y)}px`;
+}
+export function syncClock() {
+  const c = clockCfg();
+  clearInterval(clockTimer); clearTimeout(clockTimer);
+  for (const b of document.querySelectorAll('#sb-clock [data-clock]')) b.setAttribute('aria-selected', String(b.dataset.clock === c.style));
+  $('sb-clock-sec').classList.toggle('hidden', c.style === 'off');
+  $('clock-seconds').checked = !!c.seconds;
+  clockEl.classList.toggle('hidden', c.style === 'off');
+  clockEl.classList.toggle('analog', c.style === 'analog');
+  if (c.style === 'off') return;
+  clockFace.replaceChildren();
+  drawClock();
+  placeClock();
+  // tick on the second (or the minute without seconds)
+  const step = c.seconds || c.style === 'analog' ? 1000 : 60000;
+  clockTimer = setTimeout(() => { drawClock(); clockTimer = setInterval(drawClock, step); }, step - (Date.now() % step) + 15);
+}
+for (const b of document.querySelectorAll('#sb-clock [data-clock]')) {
+  b.addEventListener('click', () => { clockCfg().style = b.dataset.clock; saveSettings(); syncClock(); });
+}
+$('clock-seconds').addEventListener('change', (e) => { clockCfg().seconds = e.target.checked; saveSettings(); syncClock(); });
+window.addEventListener('resize', () => { if (clockCfg().style !== 'off') placeClock(); });
+on('settings-loaded', syncClock);
+clockEl.addEventListener('mousedown', (e) => e.stopPropagation());
+function clockDrag(handle, onMove) {
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    clockEl.classList.add('dragging');
+    const start = { x: e.clientX, y: e.clientY, r: clockEl.getBoundingClientRect(), size: clockCfg().size };
+    const move = (ev) => onMove(ev, start);
+    const up = () => {
+      handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+      clockEl.classList.remove('dragging');
+      saveSettings();
+    };
+    handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+  });
+}
+clockDrag(clockEl.querySelector('.clock-grip'), (ev, st) => {
+  const c = clockCfg();
+  c.x = clamp((st.r.left + st.r.width / 2 + ev.clientX - st.x) / innerWidth, 0, 1);
+  c.y = clamp((st.r.top + st.r.height / 2 + ev.clientY - st.y) / innerHeight, 0, 1);
+  placeClock();
+});
+clockDrag(clockEl.querySelector('.clock-size'), (ev, st) => {
+  const c = clockCfg();
+  const grow = Math.max(ev.clientX - st.x, ev.clientY - st.y);
+  c.size = clamp(Math.round(st.size * (1 + grow / Math.max(60, st.r.width))), 16, 200);
+  clockEl.style.setProperty('--clock', `${c.size}px`);
+  c.x = (st.r.left + clockEl.offsetWidth / 2) / innerWidth; // keep the top-left corner in place
+  c.y = (st.r.top + clockEl.offsetHeight / 2) / innerHeight;
+  placeClock();
+});
+syncClock();

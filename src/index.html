@@ -58,6 +58,10 @@
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 4.5v15M20.5 4.5v15"/><rect x="8" y="6" width="8" height="12" rx="1.2"/><path d="M6 12h-.5M18 12h.5"/></svg>
         <span class="lbl">Fit page</span>
       </button>
+      <button id="btn-flip" class="btn" type="button" aria-label="Flip page" aria-haspopup="menu" aria-expanded="false" data-tip="Flip page">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 7 4 17h5z"/><path d="M15 7l5 10h-5z"/></svg>
+        <span class="lbl">Flip page</span>
+      </button>
       <button id="btn-link" class="btn" type="button" aria-pressed="false" aria-label="Link scrolling" data-tip="Link scrolling" data-action="linkScroll">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
         <span class="lbl">Link scroll</span>
@@ -141,6 +145,20 @@
     <input id="candle-range" class="range" type="range" min="20" max="200" step="5" value="100" />
   </div>
 
+  <div id="flip-menu" class="pop menu-pop hidden" role="menu" aria-label="Flip page">
+    <div class="menu">
+      <div class="seg" role="tablist" aria-label="Apply to">
+        <button class="tab" role="tab" type="button" data-scope="page" aria-selected="true">This page</button>
+        <button class="tab" role="tab" type="button" data-scope="all" aria-selected="false">All pages</button>
+      </div>
+      <button class="mi" type="button" role="menuitem" data-flip="right">Turn right 90°<span class="kbd-hint" data-binding-hint="rotateRight"></span></button>
+      <button class="mi" type="button" role="menuitem" data-flip="left">Turn left 90°<span class="kbd-hint" data-binding-hint="rotateLeft"></span></button>
+      <button class="mi" type="button" role="menuitem" data-flip="h">Mirror (flip horizontally)<span class="kbd-hint" data-binding-hint="flipH"></span></button>
+      <button class="mi" type="button" role="menuitem" data-flip="v">Upside down (flip vertically)<span class="kbd-hint" data-binding-hint="flipV"></span></button>
+      <div class="hr"></div>
+      <button class="mi" type="button" role="menuitem" data-flip="reset">Back to normal</button>
+    </div>
+  </div>
   <div id="link-pop" class="pop hidden" role="group" aria-label="Link scrolling by">
     <div class="cp-head"><span>Scroll together by</span></div>
     <div class="seg" role="tablist">
@@ -190,6 +208,15 @@
         <button class="tab" role="tab" type="button" data-desk="still" aria-selected="false" data-tip="Stays put while you move and zoom">Stays still</button>
       </div>
     </div>
+    <div id="sb-clock" class="sb-desk">
+      <span class="sb-desk-label">Clock</span>
+      <div class="seg" role="tablist" aria-label="Clock">
+        <button class="tab" role="tab" type="button" data-clock="off" aria-selected="true">Off</button>
+        <button class="tab" role="tab" type="button" data-clock="digital" aria-selected="false">Digital</button>
+        <button class="tab" role="tab" type="button" data-clock="analog" aria-selected="false">Analog</button>
+      </div>
+    </div>
+    <label id="sb-clock-sec" class="sb-desk sb-check hidden"><span class="sb-desk-label">Show seconds</span><input id="clock-seconds" type="checkbox"></label>
     <button id="sb-bindings-btn" class="btn sb-foot-btn" type="button" data-action="bindings">
       <span class="row-inline"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/></svg>Change bindings</span>
       <span class="kbd-hint" data-binding-hint="bindings"></span>
@@ -212,6 +239,12 @@
     </div>
   </main>
   </div>
+  <div id="clock" class="hidden" role="timer" aria-label="Clock">
+    <span class="clock-grip handle" title="Drag to move" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg></span>
+    <div class="clock-face"></div>
+    <span class="clock-size" title="Drag to resize" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M11 4 4 11M11 8l-3 3"/></svg></span>
+  </div>
+  <div id="autoscroll-mark" class="hidden" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4l-3 3.5h6zM12 20l-3-3.5h6zM4 12l3.5-3v6zM20 12l-3.5-3v6z"/><circle cx="12" cy="12" r="1.6"/></svg></div>
   <div id="drop-hint" class="drop-hint hidden" aria-hidden="true"><span id="drop-hint-label"></span></div>
   </div>
 
@@ -246,16 +279,18 @@
       <div id="metro-drawer">
         <div id="metro-dots" class="metro-dots" aria-hidden="true"></div>
         <button id="metro-dec" class="btn round" type="button" aria-label="Slower"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
-        <span id="metro-bpm-val" class="metro-bpm">90 BPM</span>
+        <label class="metro-bpm" title="Type a tempo (20–300)"><input id="metro-bpm" class="metro-num" type="text" inputmode="numeric" maxlength="3" value="90" aria-label="Tempo, beats per minute" autocomplete="off" spellcheck="false"><span>BPM</span></label>
         <button id="metro-inc" class="btn round" type="button" aria-label="Faster"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>
         <button id="metro-tap" class="btn pill-btn soft" type="button">Tap</button>
-        <button id="metro-sig" class="btn pill-btn" type="button" aria-label="Time signature">4/4</button>
+        <input id="metro-sig" class="metro-num metro-sig" type="text" inputmode="numeric" maxlength="5" value="4/4" aria-label="Time signature, for example 4/4 or 5" aria-haspopup="listbox" autocomplete="off" spellcheck="false">
       </div>
       <button id="metro-play" class="btn round metro-play" type="button" aria-label="Start metronome" aria-pressed="false">
         <svg class="i icon-idle" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20h10L14.3 5a1 1 0 0 0-1-.8h-2.6a1 1 0 0 0-1 .8z"/><path d="M12 16l5-8"/></svg>
+        <svg class="i icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></svg>
         <svg class="i icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>
       </button>
     </div>
+    <div id="metro-sig-list" class="pop menu-pop hidden" role="listbox" aria-label="Time signatures"><div class="menu"></div></div>
   </div>
 
   <!-- Audio stamp popover -->

@@ -20,6 +20,8 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 ## What it does
 
 - **Reading:** pages draw only when they come into view, so 500-page files open as fast as 5-page ones. Find searches the whole document.
+- **Pages:** type a page number to jump there (5 → page 5; 1 then 2 quickly → page 12). Flip page turns a page 90° either way, mirrors it or turns it upside down — this page or all pages, saved with the file.
+- **Wheel button:** click it to autoscroll toward the cursor until the next click, or hold it and release to stop.
 - **Zoom:** pinch on the touchpad or touch screen, Ctrl+wheel, or Ctrl+= / Ctrl+-.
 - **Workspace grid:** by default it moves and zooms with the pages and lines up with an A4 sheet, so page edges sit on its lines. Set it to stay still at the bottom of the sidebar.
 - **Remembered page:** a PDF with more than 22 pages reopens where you left off. Zoom and sheet reader are never remembered.
@@ -30,6 +32,9 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 - **Side by side:** up to four PDFs next to each other, each with its own scroll, zoom and page. Drag a file's handle from the sidebar onto the pages: the left or right third shows it beside that file, the middle shows it there instead. Or Ctrl+click it, or use its "Show beside" button. Click a pane to make it active; the header and all tools act on it. Hover a pane for its name, a handle to move it and × to take it out of view.
 - **Scrolling side by side:** the wheel scrolls the pane under the pointer; Alt+wheel scrolls all panes once. **Link scroll** (Ctrl+L, header button shown with two or more files) makes every scroll move all panes — hover it to choose by distance or by page (same page, same spot). Ctrl+wheel and pinch zoom the active pane.
 - **Sidebar (Ctrl+B):** "In workspace view" lists the files on screen, "In working memory" the files that are open but not shown. Then the PDF's bookmarks and recent files. It opens by itself when you open a second PDF; a click on the pages closes it. Hover the left edge for an icon that opens it.
+- **Undo / redo (Ctrl+Z / Ctrl+Y):** one timeline of scribble strokes and view changes, newest first.
+- **Metronome:** type the tempo (20–300) or a time signature (5, 7/8 …). Presets 4/4, 3/4, 1/4, 6/8, 8/8; ones you type are added to the list.
+- **Clock:** sidebar → Clock: digital or analog, with or without seconds. Drag its handle to move it, its corner to resize it.
 - **Header:** every button shows its label when the window is wide enough; labels fold into icons as it narrows.
 - **Appearance:** Light, Night and Dark (dark inverts the page), Candlelight with an intensity slider (hover the candle button), and Reduce contrast. The last appearance is remembered.
 - **Print and export:** the printer button opens Print, Export PDF with scribbles and Export NiSH bundle.

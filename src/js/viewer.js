@@ -84,6 +84,23 @@ export const docInView = (doc) => panes.some((p) => p.doc === doc);
 export const docsInView = () => panes.map((p) => p.doc).filter(Boolean);
 
 const outScale = () => Math.min(window.devicePixelRatio || 1, 2);
+
+// ---------- flipped pages: turned 90/180/270 degrees and/or mirrored, saved per file ----------
+export const flipOf = (doc, n) => doc?.notes?.flips?.[n] || null;
+const rotOf = (doc, n) => flipOf(doc, n)?.r || 0;
+// The page as it is drawn: turned pages swap width and height.
+export function dimsOf(doc, n) {
+  const d = doc.dims[n - 1] || doc.dims[0];
+  return rotOf(doc, n) % 180 ? { w: d.h, h: d.w } : d;
+}
+function viewportFor(doc, n, page, scale) {
+  return page.getViewport({ scale, rotation: ((page.rotate || 0) + rotOf(doc, n)) % 360 });
+}
+function applyCardFlip(card, doc) {
+  const f = flipOf(doc, Number(card.dataset.page));
+  card.style.setProperty('--fx', f?.x ? '-1' : '1');
+  card.style.setProperty('--fy', f?.y ? '-1' : '1');
+}
 export const getCard = (n) => dom.container.querySelector(`.page-card[data-page="${n}"]`);
 export const zoomLevel = () => (S.doc ? S.doc.view.zoom : 1);
 
@@ -329,7 +346,7 @@ async function loadAllDims(doc) {
     if (!S.docs.includes(doc)) return;
     try {
       const page = await doc.pdf.getPage(p);
-      const vp = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 1 }); // unturned size; dimsOf() applies turns
       const d = doc.dims[p - 1];
       if (Math.abs(d.w - vp.width) > 0.5 || Math.abs(d.h - vp.height) > 0.5) {
         doc.dims[p - 1] = { w: vp.width, h: vp.height };
@@ -461,6 +478,7 @@ function makeCard(doc, n) {
   card.dataset.page = String(n);
   card._doc = doc;
   card.innerHTML = CARD_HTML;
+  applyCardFlip(card, doc);
   card._zoom = null;
   sizeCard(card, doc);
   return card;
@@ -468,7 +486,7 @@ function makeCard(doc, n) {
 
 function sizeCard(card, doc) {
   const z = doc.view.zoom;
-  const d = doc.dims[Number(card.dataset.page) - 1] || doc.dims[0];
+  const d = dimsOf(doc, Number(card.dataset.page));
   card.style.width = `${Math.max(1, Math.round(d.w * z))}px`;
   card.style.height = `${Math.max(1, Math.round(d.h * z))}px`;
   card.style.setProperty('--scale-factor', String(z));
@@ -567,10 +585,10 @@ async function renderCard(card, p = cur) {
   try {
     const page = await doc.pdf.getPage(n);
     if (gen !== p.gen || !card.isConnected) return;
-    const base = page.getViewport({ scale: z });
+    const base = viewportFor(doc, n, page, z);
     let os = outScale();
     if (base.width * base.height * os * os > MAX_CANVAS_PIXELS) os = Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height));
-    const vp = page.getViewport({ scale: z * os });
+    const vp = viewportFor(doc, n, page, z * os);
     const canvas = document.createElement('canvas');
     canvas.className = 'pdf-canvas';
     canvas.width = Math.max(1, Math.ceil(vp.width));
@@ -643,7 +661,7 @@ async function buildLinks(card, page) {
   let annots = [];
   try { annots = await page.getAnnotations({ intent: 'display' }); } catch (_) { return; }
   const layer = card.querySelector('.link-layer');
-  const vp1 = page.getViewport({ scale: 1 });
+  const vp1 = viewportFor(card._doc || S.doc, Number(card.dataset.page), page, 1);
   for (const a of annots) {
     if (a.subtype !== 'Link') continue;
     const url = a.url || a.unsafeUrl || null;
@@ -679,13 +697,13 @@ export function computeFitZoom(doc = S.doc) {
   const availH = Math.max(240, (dom.viewport.clientHeight || innerHeight) - 96);
   if (doc.view.sheet) {
     const [l, r] = sheetSpreadPages(doc, doc.view.sheetStep);
-    const ld = doc.dims[l - 1];
-    const rd = r && r !== l ? doc.dims[r - 1] : null;
+    const ld = dimsOf(doc, l);
+    const rd = r && r !== l ? dimsOf(doc, r) : null;
     const totalW = ld.w + (rd ? rd.w + 4 : 0);
     const maxH = Math.max(ld.h, rd ? rd.h : 0);
     return clamp(Math.min(availW / totalW, availH / maxH), 0.25, 3);
   }
-  const d = doc.dims[doc.view.page - 1] || doc.dims[0];
+  const d = dimsOf(doc, doc.view.page);
   return clamp(Math.min(availW / d.w, availH / d.h), 0.25, 3);
 }
 
@@ -979,7 +997,7 @@ export function toggleSheetReader() {
 // ---------- view history (undo/redo of zoom, pans and page jumps) ----------
 function snapshot() {
   const d = S.doc;
-  return { zoom: d.view.zoom, sl: dom.viewport.scrollLeft, st: dom.viewport.scrollTop, page: d.view.page, sheet: d.view.sheet, step: d.view.sheetStep };
+  return { seq: ++S.histSeq, zoom: d.view.zoom, sl: dom.viewport.scrollLeft, st: dom.viewport.scrollTop, page: d.view.page, sheet: d.view.sheet, step: d.view.sheetStep };
 }
 export function pushHistory() {
   const d = S.doc;
@@ -1001,11 +1019,14 @@ function applySnapshot(s) {
   emit('page-changed');
   emit('sheet-changed');
 }
+// The seq of the newest view change that can be undone / the oldest that can be redone.
+export const viewUndoSeq = () => (S.doc && S.doc.history.length > 1 ? S.doc.history[S.doc.history.length - 1].seq || 0 : -1);
+export const viewRedoSeq = () => (S.doc && S.doc.future.length ? S.doc.future[S.doc.future.length - 1].seq || 0 : Infinity);
 export function undoView() {
   const d = S.doc;
   if (!d) return;
   if (S.loupe) { closeLoupe(); return; }
-  if (d.history.length <= 1) return;
+  if (d.history.length <= 1) { toast('Nothing to undo'); return; }
   d.future.push(d.history.pop());
   applySnapshot(d.history[d.history.length - 1]);
   toast('Undo');
@@ -1224,7 +1245,7 @@ export function closeLoupe() {
 
 async function renderPageRegion(ctx, pageNum, scale, cropX, cropY) {
   const page = await S.doc.pdf.getPage(pageNum);
-  const vp = page.getViewport({ scale });
+  const vp = viewportFor(S.doc, pageNum, page, scale);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   await page.render({ canvasContext: ctx, viewport: vp, transform: [1, 0, 0, 1, -cropX * scale, -cropY * scale] }).promise;
@@ -1233,7 +1254,7 @@ async function renderPageRegion(ctx, pageNum, scale, cropX, cropY) {
 async function renderLoupe() {
   const lp = S.loupe;
   if (!lp || !S.doc) return;
-  const d = S.doc.dims[lp.pageNum - 1];
+  const d = dimsOf(S.doc, lp.pageNum);
   const cw = Math.max(12, lp.nw * d.w), ch = Math.max(12, lp.nh * d.h);
   const cx = lp.nx * d.w, cy = lp.ny * d.h;
   const aspect = cw / ch;
@@ -1356,7 +1377,7 @@ async function copyRegion(pageNum, card, nx, ny, nw, nh) {
   Object.assign(flash.style, { left: `${nx * 100}%`, top: `${ny * 100}%`, width: `${nw * 100}%`, height: `${nh * 100}%` });
   card.append(flash);
   setTimeout(() => flash.remove(), 420);
-  const d = S.doc.dims[pageNum - 1];
+  const d = dimsOf(S.doc, pageNum);
   const cw = Math.max(12, nw * d.w), ch = Math.max(12, nh * d.h);
   const scale = 2.5;
   const out = document.createElement('canvas');
@@ -1393,8 +1414,8 @@ let selecting = null;
 dom.workspace.addEventListener('mousedown', (e) => {
   if (!e.target.closest('.vp')) return;
   if (!S.doc) return;
-  if (e.button === 1) e.preventDefault(); // no autoscroll
-  if (e.button !== 0 && e.button !== 1) return;
+  if (e.button === 1) { e.preventDefault(); startAutoscroll(e); return; }
+  if (e.button !== 0) return;
   if (e.target.closest('.audio-stamp, #zoom-popover, #empty-state')) return;
   if (S.scribbling && e.button === 0) return; // scribble layer handles it
 
@@ -1557,7 +1578,7 @@ export async function printDoc() {
   try {
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.pdf.getPage(p);
-      const vp = page.getViewport({ scale });
+      const vp = viewportFor(doc, p, page, scale);
       const c = document.createElement('canvas');
       c.width = Math.ceil(vp.width);
       c.height = Math.ceil(vp.height);
@@ -1610,7 +1631,7 @@ function deskFor(p) {
   if (!follow) { p.container.style.removeProperty('--page-gap'); return; }
   const z = p.doc.view.zoom;
   const first = p.container.firstElementChild;
-  const d0 = p.doc.dims[Number(first?.dataset.page || 1) - 1];
+  const d0 = dimsOf(p.doc, Number(first?.dataset.page || 1));
   // A4 pages: use the drawn (rounded) page size so the lines sit exactly on the edges.
   const w = first && isA4(d0) ? first.offsetWidth : A4.w * z;
   const h = first && isA4(d0) ? first.offsetHeight : A4.h * z;
@@ -1947,3 +1968,88 @@ function setPagePos(q, pos) {
   q.vp.scrollTop = t;
   q.last = { top: q.vp.scrollTop, left: q.vp.scrollLeft };
 }
+
+
+// Turns or mirrors the current page (or every page). kind: 'right' | 'left' | 'h' | 'v' | 'reset'.
+export function flipPages(kind, all = false) {
+  const doc = S.doc;
+  if (!doc) return;
+  doc.notes.flips ||= {};
+  const pages = all ? Array.from({ length: doc.numPages }, (_, i) => i + 1) : [doc.view.page];
+  let turned = false;
+  for (const n of pages) {
+    const f = { r: 0, x: false, y: false, ...(doc.notes.flips[n] || {}) };
+    if (kind === 'right') { f.r = (f.r + 90) % 360; turned = true; }
+    else if (kind === 'left') { f.r = (f.r + 270) % 360; turned = true; }
+    else if (kind === 'h') f.x = !f.x;
+    else if (kind === 'v') f.y = !f.y;
+    else if (kind === 'reset') { turned ||= !!f.r; f.r = 0; f.x = false; f.y = false; }
+    if (!f.r && !f.x && !f.y) delete doc.notes.flips[n]; else doc.notes.flips[n] = f;
+  }
+  markNotesChanged(doc);
+  const set = new Set(pages);
+  keepPageInPlace(() => {
+    for (const c of dom.container.children) {
+      if (!set.has(Number(c.dataset.page))) continue;
+      applyCardFlip(c, doc);
+      if (turned) { c._zoom = null; c._links = false; c.querySelector('.link-layer').replaceChildren(); }
+    }
+    if (turned) resizeCards();
+  });
+  scheduleRender();
+  const what = all ? 'All pages' : `Page ${doc.view.page}`;
+  toast(kind === 'reset' ? `${what}: back to normal` : `${what}: ${{ right: 'turned right', left: 'turned left', h: 'mirrored', v: 'flipped upside down' }[kind]}`);
+}
+
+
+// ---------- wheel-button autoscroll ----------
+// Press the wheel button and move the mouse away from the mark: the page scrolls toward
+// the cursor, faster the further away it is. Hold and release to stop, or click once to
+// keep scrolling until the next click, key or wheel turn.
+let auto = null;
+function startAutoscroll(e) {
+  if (auto) { stopAutoscroll(); return; }
+  const mark = $('autoscroll-mark');
+  auto = { x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, t: performance.now(), held: true, moved: false, raf: 0, last: performance.now(), fx: 0, fy: 0 };
+  mark.style.left = `${e.clientX}px`; mark.style.top = `${e.clientY}px`;
+  mark.classList.remove('hidden');
+  document.body.classList.add('autoscrolling');
+  const step = (t) => {
+    if (!auto) return;
+    const dt = Math.min(50, t - auto.last) / 16.7;
+    auto.last = t;
+    const speed = (d) => { const a = Math.abs(d) - 12; return a <= 0 ? 0 : Math.sign(d) * Math.min(60, (a * a) / 220 + a * 0.06); };
+    auto.fy += speed(auto.cy - auto.y) * dt;
+    auto.fx += speed(auto.cx - auto.x) * dt;
+    const iy = Math.trunc(auto.fy), ix = Math.trunc(auto.fx);
+    if (iy || ix) { dom.viewport.scrollTop += iy; dom.viewport.scrollLeft += ix; auto.fy -= iy; auto.fx -= ix; }
+    const dy = auto.cy - auto.y, dx = auto.cx - auto.x;
+    mark.dataset.dir = Math.abs(dy) < 12 && Math.abs(dx) < 12 ? '' : Math.abs(dy) >= Math.abs(dx) ? (dy > 0 ? 'down' : 'up') : (dx > 0 ? 'right' : 'left');
+    auto.raf = requestAnimationFrame(step);
+  };
+  auto.raf = requestAnimationFrame(step);
+}
+function stopAutoscroll() {
+  if (!auto) return;
+  cancelAnimationFrame(auto.raf);
+  auto = null;
+  $('autoscroll-mark').classList.add('hidden');
+  document.body.classList.remove('autoscrolling');
+  captureAnchor();
+}
+window.addEventListener('mousemove', (e) => {
+  if (!auto) return;
+  auto.cx = e.clientX; auto.cy = e.clientY;
+  if (Math.hypot(e.clientX - auto.x, e.clientY - auto.y) > 12) auto.moved = true;
+}, { passive: true });
+window.addEventListener('mouseup', (e) => {
+  if (!auto || !auto.held) return;
+  auto.held = false;
+  // A quick click without moving keeps scrolling; holding or moving stops on release.
+  if (e.button === 1 && (auto.moved || performance.now() - auto.t > 350)) stopAutoscroll();
+}, true);
+window.addEventListener('mousedown', (e) => { if (auto && !auto.held) { e.preventDefault(); e.stopPropagation(); stopAutoscroll(); } }, true);
+window.addEventListener('keydown', () => stopAutoscroll(), true);
+window.addEventListener('wheel', () => stopAutoscroll(), { capture: true, passive: true });
+window.addEventListener('blur', () => stopAutoscroll());
+window.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });

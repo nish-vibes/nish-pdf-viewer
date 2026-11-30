@@ -138,7 +138,7 @@ function endStroke() {
   live = null;
   if (l.erasing) {
     if (l.removed.length) {
-      undoStack(doc).push({ type: 'erase', page: l.page, items: l.removed });
+      undoStack(doc).push({ seq: ++S.histSeq, type: 'erase', page: l.page, items: l.removed }); doc._scrRedo.length = 0;
       doc._scrRedo = [];
       markNotesChanged(doc);
     }
@@ -148,7 +148,7 @@ function endStroke() {
   s.p = s.p.map(([x, y]) => [Math.round(x * 100000) / 100000, Math.round(y * 100000) / 100000]);
   const scr = doc.notes.scribbles;
   (scr[l.page] ||= []).push(s);
-  undoStack(doc).push({ type: 'add', page: l.page, stroke: s });
+  undoStack(doc).push({ seq: ++S.histSeq, type: 'add', page: l.page, stroke: s }); doc._scrRedo.length = 0;
   doc._scrRedo = [];
   markNotesChanged(doc);
   redrawCard(l.card);
@@ -223,6 +223,9 @@ export function redoStroke() {
   if (card) redrawCard(card);
   return true;
 }
+
+export const strokeUndoSeq = () => { const st = S.doc?._scrUndo; return st?.length ? st[st.length - 1].seq || 0 : -1; };
+export const strokeRedoSeq = () => { const st = S.doc?._scrRedo; return st?.length ? st[st.length - 1].seq || 0 : Infinity; };
 
 on('doc-activated', () => { live = null; if (!S.doc) setScribbling(false); });
 

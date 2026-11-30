@@ -6,17 +6,17 @@ import { on, emit } from './bus.js';
 import { loadSettings, loadRecent, flushNotes, flushAllNotes } from './library.js';
 import {
   openPath, closeDoc, activateDoc, stepPage, goToPage, openPageInput, scrollBy, toggleFitView, fitAndCenter,
-  toggleSheetReader, setZoom, toggleFind, closeFind, undoView, redoView, printDoc, enterCopyCaptureMode,
+  toggleSheetReader, setZoom, toggleFind, closeFind, undoView, redoView, viewUndoSeq, viewRedoSeq, flipPages, printDoc, enterCopyCaptureMode,
   exitCopyCaptureMode, closeLoupe, syncViewportSizeVars, pushHistory, getCard, showBeside, hidePane, docsInView,
 } from './viewer.js';
 import {
   syncAppearance, initReduceContrastTable, generatePaperTexture, refreshBindingHints, startLaserLoop,
-  renderEmptyRecent, toggleSidebar, toggleLinkScroll, toggleCandlelight, toggleReduceContrast, cycleMode, toggleMetronome,
+  renderEmptyRecent, toggleSidebar, toggleLinkScroll, isFlipMenuOpen, closeFlipMenu, toggleCandlelight, toggleReduceContrast, cycleMode, toggleMetronome,
   openBindings, closeBindings, isBindingsOpen, isBindingsListening, handleBindingKey, laserKeyDown, laserKeyUp,
   isFilePopOpen, closeFilePop, dismissAllWorkspaceControls, syncLaser, isPrintMenuOpen, closePrintMenu, hideCandlePop,
   stopMetronome,
 } from './chrome.js';
-import { toggleScribbling, setScribbling, undoStroke, redoStroke } from './scribble.js';
+import { toggleScribbling, setScribbling, undoStroke, redoStroke, strokeUndoSeq, strokeRedoSeq } from './scribble.js';
 import { stampAudioPaths, isStampPopoverOpen, closeStampPopover, removeOpenStamp } from './stamps.js';
 
 on('close-find', closeFind);
@@ -50,6 +50,10 @@ const RUN = {
   sheetReader: () => toggleSheetReader(),
   sidebar: () => toggleSidebar(),
   linkScroll: () => toggleLinkScroll(),
+  rotateRight: () => flipPages('right'),
+  rotateLeft: () => flipPages('left'),
+  flipH: () => flipPages('h'),
+  flipV: () => flipPages('v'),
   zoomIn: () => S.doc && setZoom(S.doc.view.zoom * 1.15),
   zoomOut: () => S.doc && setZoom(S.doc.view.zoom / 1.15),
   actualSize: () => setZoom(1, { center: true }),
@@ -60,8 +64,9 @@ const RUN = {
   stampAudio: () => stampFromDialog(),
   metronome: () => toggleMetronome(),
   find: () => toggleFind(),
-  undo: () => (S.scribbling ? undoStroke() : undoView()),
-  redo: () => (S.scribbling ? redoStroke() : redoView()),
+  // One timeline: Ctrl+Z undoes whichever came last, a stroke or a view change.
+  undo: () => (strokeUndoSeq() > viewUndoSeq() ? undoStroke() : undoView()),
+  redo: () => (strokeRedoSeq() < viewRedoSeq() ? redoStroke() : redoView()),
   open: () => openFromDialog(),
   close: () => closeDoc(),
   nextDoc: () => cycleDoc(1),
@@ -152,6 +157,7 @@ function handleEscape() {
   if (S.loupe) return closeLoupe();
   if (isFilePopOpen()) return closeFilePop();
   if (isPrintMenuOpen()) return closePrintMenu();
+  if (isFlipMenuOpen()) return closeFlipMenu();
   if (S.findOpen) return closeFind();
   if (S.scribbling) return setScribbling(false);
   if (S.laserToggled || S.laserHeld) { S.laserToggled = false; S.laserHeld = false; return syncLaser(); }
@@ -183,6 +189,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (combo === 'Ctrl+A') { e.preventDefault(); selectAllText(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && isStampPopoverOpen()) { e.preventDefault(); removeOpenStamp(); return; }
+  // Number keys jump to a page: 1 = page 1; type 1 then 2 quickly for page 12.
+  if (!action && /^[0-9]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && S.doc) {
+    e.preventDefault();
+    typePageDigit(e.key);
+    return;
+  }
   if (!action) {
     if (e.ctrlKey && ['p', 'f', 'g', 'o', 's', 'r', 'j', 'h', 'u'].includes(e.key.toLowerCase())) e.preventDefault(); // keep browser shortcuts away
     return;
@@ -191,6 +203,17 @@ window.addEventListener('keydown', (e) => {
   if (action === 'laser') { laserKeyDown(e, combo); return; }
   run(action);
 });
+
+let pageDigits = '', pageDigitTimer = null;
+function typePageDigit(d) {
+  clearTimeout(pageDigitTimer);
+  const next = pageDigits + d;
+  pageDigits = Number(next) >= 1 && Number(next) <= S.doc.numPages ? next : (d === '0' ? '' : d);
+  if (!pageDigits) return;
+  if (next.length === 1 || pageDigits.length === 1) pushHistory();
+  goToPage(Number(pageDigits), { instant: true });
+  pageDigitTimer = setTimeout(() => { pageDigits = ''; pushHistory(); }, 900);
+}
 
 window.addEventListener('keyup', (e) => { laserKeyUp(e); });
 
