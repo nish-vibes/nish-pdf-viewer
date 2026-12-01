@@ -118,8 +118,10 @@ export async function loadSettings() {
       };
     }
   } catch (_) {}
+  // Candlelight and Reduce contrast come back only as you last set them yourself
+  // (candlelight brings its reduced contrast with it).
   S.candlelight = S.settings.candlelight;
-  S.reduceContrast = S.settings.reduceContrast;
+  S.reduceContrast = S.settings.reduceContrast || S.settings.candlelight;
   S.candleIntensity = S.settings.candleIntensity ?? 1;
   if (S.settings.mode) S.mode = S.settings.mode;
   S.deskFollow = S.settings.desk !== 'still';
@@ -127,8 +129,6 @@ export async function loadSettings() {
 }
 
 export const saveSettings = debounce(() => {
-  S.settings.candlelight = S.candlelight;
-  S.settings.reduceContrast = S.reduceContrast;
   S.settings.candleIntensity = S.candleIntensity;
   S.settings.mode = S.mode;
   S.settings.desk = S.deskFollow ? 'follow' : 'still';

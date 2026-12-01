@@ -230,7 +230,7 @@ body.hud-dismissed #top-hud-wrap { opacity: 0 !important; pointer-events: none !
 /* The header shrinks step by step when the window is narrow (chrome.js fitHud sets the level). */
 #top-hud-bar .lbl { margin-left: -1px; }
 #top-hud-wrap.c0 #top-hud-bar .lbl { display: none; }
-#top-hud-wrap.c1 #btn-sheet > span, #top-hud-wrap.c1 #btn-scribble > span { display: none; }
+#top-hud-wrap.c1 #btn-sheet > span, #top-hud-wrap.c1 #btn-sheet > .chev, #top-hud-wrap.c1 #btn-scribble > span { display: none; }
 #top-hud-wrap.c1 #btn-sheet, #top-hud-wrap.c1 #btn-scribble { padding: 0; }
 #top-hud-wrap.c2 .btn-file { max-width: 120px; }
 #top-hud-wrap.c2 .tab { padding: 0 8px; }
@@ -581,3 +581,20 @@ body.autoscrolling:has(#autoscroll-mark[data-dir="right"]), body.autoscrolling:h
 #clock .clock-size svg { width: 10px; height: 10px; stroke: var(--muted-foreground); fill: none; stroke-width: 1.4; stroke-linecap: round; }
 .sb-check { cursor: pointer; }
 .sb-check input { width: 16px; height: 16px; margin: 0 6px 0 0; accent-color: var(--primary); }
+
+/* ---------- views ---------- */
+.pages-container.layout-row { flex-direction: row; align-items: center; }
+/* Single sheet half turn: the next page's top half over the current page's bottom half. */
+.pages-container.layout-half { display: grid; margin-top: auto; margin-bottom: auto; }
+.pages-container.layout-half > .page-card { grid-area: 1 / 1; }
+.pages-container.layout-half > .page-card.half-top { clip-path: inset(0 0 50% 0); z-index: 2; }
+.pages-container.layout-half > .page-card.half-bottom { clip-path: inset(50% 0 0 0); }
+.pages-container.layout-half::after { content: ''; grid-area: 1 / 1; align-self: center; height: 0; border-top: 1.5px dashed rgba(0,0,0,.28); z-index: 3; pointer-events: none; }
+#btn-sheet .chev { width: 14px; height: 14px; margin-left: -2px; opacity: .6; }
+#view-menu { min-width: 260px; }
+#view-menu .menu-label { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); padding: 6px 10px 2px; }
+#view-menu .view-mi { display: flex; align-items: center; gap: 10px; height: auto; padding: 6px 10px; }
+#view-menu .view-mi .view-txt { display: flex; flex-direction: column; align-items: flex-start; line-height: 17px; }
+#view-menu .view-mi small { color: var(--muted-foreground); font-size: 11.5px; }
+#view-menu .view-mi[aria-checked="true"] { background: color-mix(in oklab, var(--foreground) 9%, transparent); font-weight: 600; box-shadow: inset 3px 0 0 var(--foreground); }
+#view-menu .view-mi .kbd-hint { margin-left: auto; }

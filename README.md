@@ -20,6 +20,7 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 ## What it does
 
 - **Reading:** pages draw only when they come into view, so 500-page files open as fast as 5-page ones. Find searches the whole document.
+- **Views:** Column and Left to right scroll through every page. One page, Book (1+2, 3+4 …), Double sheet (1+2, 3+2, 3+4, 5+4 …: each turn replaces the page you finished) and Single sheet (1, top of 2 over bottom of 1, 2, top of 3 over bottom of 2 …) turn with the arrow keys or Page Up/Down. M switches between Column and your last page-turning view.
 - **Pages:** type a page number to jump there (5 → page 5; 1 then 2 quickly → page 12). Flip page turns a page 90° either way, mirrors it or turns it upside down — this page or all pages, saved with the file.
 - **Wheel button:** click it to autoscroll toward the cursor until the next click, or hold it and release to stop.
 - **Zoom:** pinch on the touchpad or touch screen, Ctrl+wheel, or Ctrl+= / Ctrl+-.
@@ -35,6 +36,7 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 - **Undo / redo (Ctrl+Z / Ctrl+Y):** one timeline of scribble strokes and view changes, newest first.
 - **Metronome:** type the tempo (20–300) or a time signature (5, 7/8 …). Presets 4/4, 3/4, 1/4, 6/8, 8/8; ones you type are added to the list.
 - **Clock:** sidebar → Clock: digital or analog, with or without seconds. Drag its handle to move it, its corner to resize it.
+- **Night / Light / Dark:** clicking Night while in Night, or switching to Light or Dark, turns Candlelight and Reduce contrast off. Only switching those yourself is remembered.
 - **Header:** every button shows its label when the window is wide enough; labels fold into icons as it narrows.
 - **Appearance:** Light, Night and Dark (dark inverts the page), Candlelight with an intensity slider (hover the candle button), and Reduce contrast. The last appearance is remembered.
 - **Print and export:** the printer button opens Print, Export PDF with scribbles and Export NiSH bundle.

@@ -193,7 +193,7 @@ async function openBytes(bytes, path) {
     outline: null,
     notes: null,
     notesWritten: false,
-    view: { zoom: 1, sheet: false, sheetStep: 0, page: 1, anchor: null, fitMemory: null, initialized: false, lastTurnedSlot: -1 },
+    view: { zoom: 1, layout: 'column', lastPaged: 'double', sheet: false, sheetStep: 0, page: 1, anchor: null, fitMemory: null, initialized: false, lastTurnedSlot: -1 },
     history: [], future: [],
   };
   const { notes, carried, existed } = await loadNotesFor(doc);
@@ -301,7 +301,7 @@ function showEmpty() {
   cur.doc = null;
   if (dom.empty.parentElement !== cur.stage) cur.stage.append(dom.empty);
   dom.container.replaceChildren();
-  dom.container.classList.remove('sheet-spread');
+  dom.container.classList.remove('sheet-spread', 'layout-row', 'layout-half');
   dom.stage.classList.remove('has-document');
   dom.empty.style.display = 'flex';
   closeFind();
@@ -442,18 +442,21 @@ function buildLayout() {
   if (!doc) return;
   dom.stage.classList.add('has-document');
   dom.empty.style.display = 'none';
-  dom.container.classList.toggle('sheet-spread', doc.view.sheet);
-
-  let pages;
+  const layout = layoutOf(doc);
+  let pages, half = false;
   if (doc.view.sheet) {
-    const [l, r] = sheetSpreadPages(doc, doc.view.sheetStep);
-    pages = r && r !== l ? [l, r] : [l];
+    const f = framePages(doc, doc.view.sheetStep);
+    pages = f.pages; half = f.half;
   } else {
     pages = Array.from({ length: doc.numPages }, (_, i) => i + 1);
   }
+  dom.container.classList.toggle('sheet-spread', doc.view.sheet && !half && pages.length === 2);
+  dom.container.classList.toggle('layout-row', layout === 'row');
+  dom.container.classList.toggle('layout-half', half);
   const frag = document.createDocumentFragment();
   pages.forEach((n, slot) => {
     const card = makeCard(doc, n);
+    if (half) card.classList.add(slot === 0 ? 'half-bottom' : 'half-top');
     if (doc.view.sheet && slot === doc.view.lastTurnedSlot) card.classList.add('sheet-turn-flash');
     frag.append(card);
   });
@@ -696,11 +699,10 @@ export function computeFitZoom(doc = S.doc) {
   const availW = Math.max(240, (dom.viewport.clientWidth || innerWidth) - 96);
   const availH = Math.max(240, (dom.viewport.clientHeight || innerHeight) - 96);
   if (doc.view.sheet) {
-    const [l, r] = sheetSpreadPages(doc, doc.view.sheetStep);
-    const ld = dimsOf(doc, l);
-    const rd = r && r !== l ? dimsOf(doc, r) : null;
-    const totalW = ld.w + (rd ? rd.w + 4 : 0);
-    const maxH = Math.max(ld.h, rd ? rd.h : 0);
+    const f = framePages(doc, doc.view.sheetStep);
+    const ds = f.pages.map((n) => dimsOf(doc, n));
+    const totalW = f.half ? Math.max(...ds.map((d) => d.w)) : ds.reduce((a, d) => a + d.w, 0) + 4 * (ds.length - 1);
+    const maxH = Math.max(...ds.map((d) => d.h));
     return clamp(Math.min(availW / totalW, availH / maxH), 0.25, 3);
   }
   const d = dimsOf(doc, doc.view.page);
@@ -802,9 +804,16 @@ export function goToPage(n, opts = {}) {
   const prev = doc.view.page;
   doc.view.page = target;
   if (doc.view.sheet) {
-    doc.view.sheetStep = pageToSheetStep(doc, target);
+    doc.view.sheetStep = pageToStep(doc, target);
+    doc.view.page = stepToPage(doc, doc.view.sheetStep);
     buildLayout();
     centerContainerInViewport('center');
+  } else if (layoutOf(doc) === 'row') {
+    const card = getCard(target);
+    if (card) {
+      const left = dom.container.offsetLeft + card.offsetLeft - (dom.viewport.clientWidth - card.offsetWidth) / 2;
+      dom.viewport.scrollTo({ left: Math.max(0, left), behavior: opts.instant || Math.abs(target - prev) > 3 ? 'auto' : 'smooth' });
+    }
   } else {
     const card = getCard(target);
     if (card) {
@@ -839,13 +848,14 @@ function trackCurrentPage() {
   lastScroll = { t: now, top: dom.viewport.scrollTop };
   const cards = dom.container.children;
   if (!cards.length) return;
-  const center = dom.viewport.scrollTop + dom.viewport.clientHeight * 0.45;
-  const cTop = dom.container.offsetTop;
+  const row = layoutOf(doc) === 'row';
+  const center = row ? dom.viewport.scrollLeft + dom.viewport.clientWidth * 0.5 : dom.viewport.scrollTop + dom.viewport.clientHeight * 0.45;
+  const cStart = row ? dom.container.offsetLeft : dom.container.offsetTop;
   let lo = 0, hi = cards.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     const c = cards[mid];
-    if (cTop + c.offsetTop + c.offsetHeight < center) lo = mid + 1;
+    if (row ? cStart + c.offsetLeft + c.offsetWidth < center : cStart + c.offsetTop + c.offsetHeight < center) lo = mid + 1;
     else hi = mid;
   }
   const page = Number(cards[lo].dataset.page);
@@ -872,7 +882,9 @@ export function pageLabel() {
   const doc = S.doc;
   if (!doc) return '— / —';
   if (doc.view.sheet) {
-    const [l, r] = sheetSpreadPages(doc, doc.view.sheetStep);
+    const f = framePages(doc, doc.view.sheetStep);
+    if (f.half) return `${f.pages[0]}½ · ${f.pages[1]} / ${doc.numPages}`;
+    const [l, r] = f.pages;
     return r && r !== l ? `${l} · ${r} / ${doc.numPages}` : `${l} / ${doc.numPages}`;
   }
   return `${doc.view.page} / ${doc.numPages}`;
@@ -939,13 +951,12 @@ export function stepPage(delta) {
   const doc = S.doc;
   if (!doc) return;
   if (doc.view.sheet) {
-    const max = maxSheetStep(doc);
+    const max = maxStep(doc);
     const next = clamp(doc.view.sheetStep + delta, 0, max);
     if (next === doc.view.sheetStep) return;
-    doc.view.lastTurnedSlot = delta > 0 ? (next % 2 === 1 ? 0 : 1) : (doc.view.sheetStep % 2 === 1 ? 0 : 1);
+    doc.view.lastTurnedSlot = layoutOf(doc) === 'double' ? (delta > 0 ? (next % 2 === 1 ? 0 : 1) : (doc.view.sheetStep % 2 === 1 ? 0 : 1)) : -1;
     doc.view.sheetStep = next;
-    const [l, r] = sheetSpreadPages(doc, next);
-    doc.view.page = r ? Math.max(l, r) : l;
+    doc.view.page = stepToPage(doc, next);
     buildLayout();
     centerContainerInViewport('center');
     pushHistory();
@@ -962,28 +973,78 @@ export function scrollBy(dy) {
   dom.viewport.scrollBy({ top: dy, behavior: 'smooth' });
 }
 
-// ---------- sheet reader: left-to-right staggered half-page turns ----------
-const maxSheetStep = (doc) => Math.max(0, doc.numPages - 2);
+// ---------- views ----------
+// Column and Left to right scroll through every page. The paged views show one frame
+// at a time and turn with the arrow keys / Page Up-Down:
+//   One page:      1, 2, 3 …
+//   Book:          1+2, 3+4, 5+6 …
+//   Double sheet:  1+2, 3+2, 3+4, 5+4, 5+6 … (each turn replaces the page you finished)
+//   Single sheet:  1, top of 2 over bottom of 1, 2, top of 3 over bottom of 2, 3 …
+export const VIEWS = {
+  column: 'Column', row: 'Left to right', single: 'One page', book: 'Book (two pages)', double: 'Double sheet', half: 'Single sheet',
+};
+const PAGED = new Set(['single', 'book', 'double', 'half']);
+export const layoutOf = (doc) => doc?.view.layout || 'column';
+
 export function sheetSpreadPages(doc, step) {
   if (doc.numPages <= 1) return [1, null];
-  const s = clamp(step, 0, maxSheetStep(doc));
+  const s = clamp(step, 0, Math.max(0, doc.numPages - 2));
   const left = Math.min(doc.numPages, 1 + 2 * Math.floor((s + 1) / 2));
   const right = Math.min(doc.numPages, 2 + 2 * Math.floor(s / 2));
   return [left, right];
 }
-function pageToSheetStep(doc, page) {
-  if (doc.numPages <= 2 || page <= 2) return 0;
-  return clamp(page - 2, 0, maxSheetStep(doc));
+function maxStep(doc) {
+  const n = doc.numPages;
+  switch (layoutOf(doc)) {
+    case 'single': return n - 1;
+    case 'book': return Math.ceil(n / 2) - 1;
+    case 'double': return Math.max(0, n - 2);
+    case 'half': return 2 * (n - 1);
+    default: return 0;
+  }
+}
+// What a paged view shows at `step`. For the Single sheet half-turn frames, pages are
+// [the page whose bottom half shows, the page whose top half shows].
+export function framePages(doc, step) {
+  const n = doc.numPages;
+  const s = clamp(step, 0, maxStep(doc));
+  switch (layoutOf(doc)) {
+    case 'single': return { pages: [s + 1], half: false };
+    case 'book': return { pages: [2 * s + 1, 2 * s + 2].filter((p) => p <= n), half: false };
+    case 'half': return s % 2 === 0 ? { pages: [s / 2 + 1], half: false } : { pages: [(s + 1) / 2, (s + 1) / 2 + 1], half: true };
+    default: {
+      const [l, r] = sheetSpreadPages(doc, s);
+      return { pages: r && r !== l ? [l, r] : [l], half: false };
+    }
+  }
+}
+function pageToStep(doc, page) {
+  switch (layoutOf(doc)) {
+    case 'single': return clamp(page - 1, 0, maxStep(doc));
+    case 'book': return clamp(Math.floor((page - 1) / 2), 0, maxStep(doc));
+    case 'half': return clamp(2 * (page - 1), 0, maxStep(doc));
+    default: return doc.numPages <= 2 || page <= 2 ? 0 : clamp(page - 2, 0, maxStep(doc));
+  }
+}
+// The page you are on for a step (the newest page in view; the lower page of a half turn).
+function stepToPage(doc, step) {
+  const f = framePages(doc, step);
+  if (f.half) return f.pages[0];
+  return Math.max(...f.pages);
 }
 
-export function toggleSheetReader() {
+export function setView(layout) {
   const doc = S.doc;
-  if (!doc) return;
+  if (!doc || !VIEWS[layout]) return;
+  if (layoutOf(doc) === layout) { emit('sheet-changed'); return; }
   closeLoupe();
   saveViewState(doc);
-  doc.view.sheet = !doc.view.sheet;
-  if (doc.view.sheet) doc.view.sheetStep = pageToSheetStep(doc, doc.view.page);
-  else doc.view.page = sheetSpreadPages(doc, doc.view.sheetStep)[0];
+  const page = doc.view.sheet ? (framePages(doc, doc.view.sheetStep).pages[0]) : doc.view.page;
+  doc.view.layout = layout;
+  doc.view.sheet = PAGED.has(layout);
+  if (doc.view.sheet) { doc.view.lastPaged = layout; doc.view.sheetStep = pageToStep(doc, page); doc.view.page = stepToPage(doc, doc.view.sheetStep); }
+  else doc.view.page = page;
+  doc.view.lastTurnedSlot = -1;
   doc.view.fitMemory = null;
   doc.view.zoom = computeFitZoom(doc);
   buildLayout();
@@ -991,13 +1052,19 @@ export function toggleSheetReader() {
   pushHistory();
   emit('sheet-changed');
   emit('page-changed');
-  toast(doc.view.sheet ? 'Sheet reader' : 'Standard reader');
+  toast(VIEWS[layout]);
+}
+// M (Sheet reader): between Column and the last paged view (Double sheet at first).
+export function toggleSheetReader() {
+  const doc = S.doc;
+  if (!doc) return;
+  setView(doc.view.sheet ? 'column' : (doc.view.lastPaged || 'double'));
 }
 
 // ---------- view history (undo/redo of zoom, pans and page jumps) ----------
 function snapshot() {
   const d = S.doc;
-  return { seq: ++S.histSeq, zoom: d.view.zoom, sl: dom.viewport.scrollLeft, st: dom.viewport.scrollTop, page: d.view.page, sheet: d.view.sheet, step: d.view.sheetStep };
+  return { seq: ++S.histSeq, zoom: d.view.zoom, sl: dom.viewport.scrollLeft, st: dom.viewport.scrollTop, page: d.view.page, sheet: d.view.sheet, step: d.view.sheetStep, layout: layoutOf(d) };
 }
 export function pushHistory() {
   const d = S.doc;
@@ -1008,9 +1075,9 @@ export function pushHistory() {
 }
 function applySnapshot(s) {
   const d = S.doc;
-  const relayout = s.sheet !== d.view.sheet || s.step !== d.view.sheetStep;
+  const relayout = s.sheet !== d.view.sheet || s.step !== d.view.sheetStep || (s.layout || 'column') !== layoutOf(d);
   const rezoom = Math.abs(s.zoom - d.view.zoom) > 0.002;
-  d.view.zoom = s.zoom; d.view.page = s.page; d.view.sheet = s.sheet; d.view.sheetStep = s.step;
+  d.view.zoom = s.zoom; d.view.page = s.page; d.view.sheet = s.sheet; d.view.sheetStep = s.step; d.view.layout = s.layout || 'column';
   if (relayout) buildLayout();
   else if (rezoom) resizeCards();
   dom.viewport.scrollLeft = s.sl;
@@ -1154,10 +1221,7 @@ function focusMatch(i) {
   const m = find.matches[find.index];
   dom.findCount.textContent = `${find.index + 1} / ${n}`;
   find.pending = m;
-  if (doc.view.sheet) {
-    const [l, r] = sheetSpreadPages(doc, doc.view.sheetStep);
-    if (m.page !== l && m.page !== r) goToPage(m.page, { quiet: true });
-  }
+  if (doc.view.sheet && !framePages(doc, doc.view.sheetStep).pages.includes(m.page)) goToPage(m.page, { quiet: true });
   const card = getCard(m.page);
   if (!card) return;
   for (const c of dom.container.children) {

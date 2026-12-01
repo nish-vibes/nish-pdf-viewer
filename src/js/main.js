@@ -6,12 +6,12 @@ import { on, emit } from './bus.js';
 import { loadSettings, loadRecent, flushNotes, flushAllNotes } from './library.js';
 import {
   openPath, closeDoc, activateDoc, stepPage, goToPage, openPageInput, scrollBy, toggleFitView, fitAndCenter,
-  toggleSheetReader, setZoom, toggleFind, closeFind, undoView, redoView, viewUndoSeq, viewRedoSeq, flipPages, printDoc, enterCopyCaptureMode,
+  toggleSheetReader, setZoom, toggleFind, closeFind, undoView, redoView, viewUndoSeq, viewRedoSeq, flipPages, setView, printDoc, enterCopyCaptureMode,
   exitCopyCaptureMode, closeLoupe, syncViewportSizeVars, pushHistory, getCard, showBeside, hidePane, docsInView,
 } from './viewer.js';
 import {
   syncAppearance, initReduceContrastTable, generatePaperTexture, refreshBindingHints, startLaserLoop,
-  renderEmptyRecent, toggleSidebar, toggleLinkScroll, isFlipMenuOpen, closeFlipMenu, toggleCandlelight, toggleReduceContrast, cycleMode, toggleMetronome,
+  renderEmptyRecent, toggleSidebar, toggleLinkScroll, isFlipMenuOpen, closeFlipMenu, isViewMenuOpen, closeViewMenu, toggleCandlelight, toggleReduceContrast, cycleMode, toggleMetronome,
   openBindings, closeBindings, isBindingsOpen, isBindingsListening, handleBindingKey, laserKeyDown, laserKeyUp,
   isFilePopOpen, closeFilePop, dismissAllWorkspaceControls, syncLaser, isPrintMenuOpen, closePrintMenu, hideCandlePop,
   stopMetronome,
@@ -48,6 +48,12 @@ const RUN = {
   scrollUp: () => scrollBy(-110),
   fit: () => toggleFitView(),
   sheetReader: () => toggleSheetReader(),
+  'view-column': () => setView('column'),
+  'view-row': () => setView('row'),
+  'view-single': () => setView('single'),
+  'view-book': () => setView('book'),
+  'view-double': () => setView('double'),
+  'view-half': () => setView('half'),
   sidebar: () => toggleSidebar(),
   linkScroll: () => toggleLinkScroll(),
   rotateRight: () => flipPages('right'),
@@ -158,6 +164,7 @@ function handleEscape() {
   if (isFilePopOpen()) return closeFilePop();
   if (isPrintMenuOpen()) return closePrintMenu();
   if (isFlipMenuOpen()) return closeFlipMenu();
+  if (isViewMenuOpen()) return closeViewMenu();
   if (S.findOpen) return closeFind();
   if (S.scribbling) return setScribbling(false);
   if (S.laserToggled || S.laserHeld) { S.laserToggled = false; S.laserHeld = false; return syncLaser(); }

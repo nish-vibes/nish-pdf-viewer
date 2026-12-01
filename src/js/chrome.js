@@ -6,7 +6,7 @@ import { on, emit } from './bus.js';
 import { saveSettings, markNotesChanged, flushNotes } from './library.js';
 import { backend } from './backend.js';
 import { activateDoc, closeDoc, moveDoc, openPath, goToPage, pinPagePill, hidePagePill, preserveCenter, pushHistory, setDeskFollow, syncDesk,
-  docsInView, docInView, showBeside, hidePane, moveDocPane, dropTargetAt, showDropHint, dropDoc, flipPages } from './viewer.js';
+  docsInView, docInView, showBeside, hidePane, moveDocPane, dropTargetAt, showDropHint, dropDoc, flipPages, setView, layoutOf, VIEWS } from './viewer.js';
 
 const dom = {
   hud: $('top-hud-wrap'),
@@ -42,7 +42,21 @@ $('mode-tabs').querySelectorAll('[data-mode]').forEach((b) => b.addEventListener
   if ($('top-hud-wrap').classList.contains('c4') && b.dataset.mode === S.mode) setMode(MODES[(MODES.indexOf(S.mode) + 1) % MODES.length]);
   else setMode(b.dataset.mode);
 }));
+// Clicking Night while in Night, or switching to Light or Dark, turns Candlelight and
+// Reduce contrast off. Only switching those two yourself is remembered.
+function lightsOff() {
+  if (!S.candlelight && !S.reduceContrast) return false;
+  S.candlelight = false; S.reduceContrast = false;
+  S.settings.candlelight = false; S.settings.reduceContrast = false;
+  hideCandlePop(true);
+  return true;
+}
 export function setMode(m) {
+  if (m === S.mode && m === 'night') {
+    if (lightsOff()) { saveSettings(); syncAppearance(); toast('Candlelight and reduced contrast off'); }
+    return;
+  }
+  if (m !== S.mode && (m === 'light' || m === 'dark')) lightsOff();
   S.mode = m;
   try { localStorage.setItem('nish.mode', m); } catch (_) {}
   saveSettings(); syncAppearance();
@@ -51,6 +65,7 @@ export function cycleMode() { setMode(MODES[(MODES.indexOf(S.mode) + 1) % MODES.
 export function toggleCandlelight() {
   S.candlelight = !S.candlelight;
   if (S.candlelight) S.reduceContrast = true;
+  S.settings.candlelight = S.candlelight; // remembered: you switched it
   saveSettings(); syncAppearance();
   toast(S.candlelight ? 'Candlelight on, with reduced contrast' : 'Candlelight off');
   if (S.candlelight && candleHover) showCandlePop(); else if (!S.candlelight) hideCandlePop(true);
@@ -109,6 +124,7 @@ candleRange.addEventListener('input', () => {
 export { applyCandleIntensity, hideCandlePop };
 export function toggleReduceContrast() {
   S.reduceContrast = !S.reduceContrast;
+  S.settings.reduceContrast = S.reduceContrast; // remembered: you switched it
   saveSettings(); syncAppearance();
   toast(S.reduceContrast ? 'Reduce contrast on' : 'Reduce contrast off');
 }
@@ -154,7 +170,7 @@ const laserActive = () => S.laserToggled || S.laserHeld;
 function clearHudTimer() { if (S.hudHideTimer) { clearTimeout(S.hudHideTimer); S.hudHideTimer = null; } }
 
 function anyPanelOpen() {
-  return !$('flip-menu').classList.contains('hidden') || !$('link-pop').classList.contains('hidden') || S.findOpen || !dom.filePop.classList.contains('hidden') || !$('print-menu').classList.contains('hidden') || !$('candle-pop').classList.contains('hidden');
+  return !$('view-menu').classList.contains('hidden') || !$('flip-menu').classList.contains('hidden') || !$('link-pop').classList.contains('hidden') || S.findOpen || !dom.filePop.classList.contains('hidden') || !$('print-menu').classList.contains('hidden') || !$('candle-pop').classList.contains('hidden');
 }
 
 function scheduleHudHide() {
@@ -275,12 +291,12 @@ on('doc-activated', (doc) => {
   dom.docName.textContent = doc ? doc.name : 'No file open';
   dom.btnFile.title = doc ? doc.path : '';
   ['btn-sheet', 'btn-fit', 'btn-flip', 'btn-scribble', 'btn-stamp', 'btn-find', 'btn-print', 'btn-file'].forEach((id) => { $(id).disabled = !doc; });
-  $('btn-sheet').setAttribute('aria-pressed', String(!!doc?.view.sheet));
+  syncViewButton();
   closeFilePop();
   if (!doc) { S.hudDismissed = false; S.metroDismissed = false; }
   updateHud();
 });
-on('sheet-changed', () => $('btn-sheet').setAttribute('aria-pressed', String(!!S.doc?.view.sheet)));
+on('sheet-changed', () => syncViewButton());
 
 // =====================================================================
 // Sidebar: open files, bookmarks, recent files
@@ -1240,3 +1256,43 @@ clockDrag(clockEl.querySelector('.clock-size'), (ev, st) => {
   placeClock();
 });
 syncClock();
+
+
+// ---------- View menu: Column, Left to right, One page, Book, Double sheet, Single sheet ----------
+const viewBtn = $('btn-sheet');
+const viewMenu = $('view-menu');
+// (May run before the rest of this file has loaded, so it looks elements up itself.)
+function syncViewButton() {
+  const doc = S.doc;
+  const v = layoutOf(doc);
+  $('view-name').textContent = (VIEWS[v] || 'Column').replace(' (two pages)', '');
+  $('btn-sheet').setAttribute('aria-pressed', String(!!doc?.view.sheet));
+  for (const b of $('view-menu').querySelectorAll('[data-view]')) b.setAttribute('aria-checked', String(b.dataset.view === v));
+  requestAnimationFrame(() => scheduleFit());
+}
+export const isViewMenuOpen = () => !viewMenu.classList.contains('hidden');
+export function openViewMenu() {
+  if (!S.doc) return;
+  syncViewButton();
+  hideTooltip();
+  viewMenu.classList.remove('hidden');
+  viewBtn.setAttribute('aria-expanded', 'true');
+  const r = viewBtn.getBoundingClientRect();
+  viewMenu.style.left = `${Math.round(Math.max(12, Math.min(innerWidth - viewMenu.offsetWidth - 12, r.left)))}px`;
+  viewMenu.style.top = `${Math.round(r.bottom + 10)}px`;
+  S.hudDismissed = false; S.hudShown = true;
+  updateHud();
+}
+export function closeViewMenu() {
+  if (!isViewMenuOpen()) return;
+  viewMenu.classList.add('hidden');
+  viewBtn.setAttribute('aria-expanded', 'false');
+  scheduleHudHide();
+  updateHud();
+}
+viewBtn.addEventListener('click', () => (isViewMenuOpen() ? closeViewMenu() : openViewMenu()));
+viewMenu.addEventListener('mousedown', (e) => e.stopPropagation());
+for (const b of viewMenu.querySelectorAll('[data-view]')) b.addEventListener('click', () => { setView(b.dataset.view); closeViewMenu(); });
+document.addEventListener('mousedown', (e) => { if (isViewMenuOpen() && !e.target.closest('#view-menu, #btn-sheet')) closeViewMenu(); });
+on('workspace-click', closeViewMenu);
+on('doc-activated', syncViewButton);
