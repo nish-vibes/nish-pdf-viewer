@@ -26,7 +26,6 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 - **Zoom:** pinch on the touchpad or touch screen, Ctrl+wheel, or Ctrl+= / Ctrl+-.
 - **Workspace grid:** by default it moves and zooms with the pages and lines up with an A4 sheet, so page edges sit on its lines. Set it to stay still at the bottom of the sidebar.
 - **Remembered page:** a PDF with more than 22 pages reopens where you left off. Zoom and sheet reader are never remembered.
-- **Sheet reader (M):** a two-page spread with staggered half-page turns, left to right.
 - **Scribble (S):** pen, highlighter and eraser on a separate layer.
 - **Audio stamps:** pin an audio file to a spot on a page. Click the speaker for play/pause, restart, 80% or 100% speed and a bar to jump within the recording. Drag it to move it.
 - **Presenting:** laser pointer on Space (hold, or tap to toggle), plus the Shift+drag zoom loupe and Ctrl+C magnifier copy.
