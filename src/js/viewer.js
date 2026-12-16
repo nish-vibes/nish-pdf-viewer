@@ -1498,7 +1498,9 @@ dom.workspace.addEventListener('mousedown', (e) => {
     return;
   }
 
-  pan = { x: e.clientX, y: e.clientY, sl: dom.viewport.scrollLeft, st: dom.viewport.scrollTop, moved: false, button: e.button };
+  // Pressing on a word selects text (native selection); pressing on empty paper or desk pans.
+  const onText = !!e.target.closest('.textLayer span:not(.markedContent):not([role="img"])');
+  pan = { x: e.clientX, y: e.clientY, sl: dom.viewport.scrollLeft, st: dom.viewport.scrollTop, moved: false, button: e.button, text: onText };
 });
 
 window.addEventListener('mousemove', (e) => {
@@ -1520,7 +1522,7 @@ window.addEventListener('mousemove', (e) => {
     return;
   }
   if (S.copyCaptureMode) { updateLens(e.clientX, e.clientY); return; }
-  if (pan) {
+  if (pan && !pan.text) {
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
     if (!pan.moved && Math.hypot(dx, dy) > 4) {
       pan.moved = true;
@@ -1559,6 +1561,7 @@ window.addEventListener('mouseup', (e) => {
     dom.viewport.classList.remove('is-panning');
     document.body.classList.remove('viewport-panning');
     if (p.moved) pushHistory();
+    else if (p.text && !(window.getSelection()?.isCollapsed ?? true)) { /* a text selection, not a click */ }
     else if (p.button === 0 && !e.target.closest('a, .audio-stamp')) {
       if (S.loupe && !e.target.closest('#zoom-popover')) closeLoupe();
       emit('workspace-click', e.clientX, e.clientY);
