@@ -1,7 +1,7 @@
 {
   "name": "nish-pdf-viewer",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "NiSH PDF Viewer — minimalist PDF reader, presenter and sheet music viewer for Windows",
   "type": "module",
   "scripts": {
