@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::UpdaterExt;
 
 struct AppState {
     startup: Mutex<Vec<String>>,
@@ -547,6 +548,29 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+
+// ---------- automatic updates (signed, from the GitHub release) ----------
+#[derive(Default)]
+struct UpdateState(Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>);
+
+/// Looks for a newer release and downloads it quietly. Returns its version if one is ready to install.
+#[tauri::command]
+async fn update_check(app: AppHandle, st: State<'_, UpdateState>) -> Result<Option<String>, String> {
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else { return Ok(None) };
+    let version = update.version.clone();
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    *st.0.lock().unwrap() = Some((update, bytes));
+    Ok(Some(version))
+}
+
+/// Installs the downloaded update. The installer closes the app and starts the new version.
+#[tauri::command]
+fn update_install(st: State<'_, UpdateState>) -> Result<(), String> {
+    let (update, bytes) = st.0.lock().unwrap().take().ok_or("No update is ready")?;
+    update.install(bytes).map_err(|e| e.to_string())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let startup = args_to_paths(&args, None);
@@ -559,6 +583,8 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(UpdateState::default())
         .manage(AppState {
             startup: Mutex::new(startup),
             pending_save: Mutex::new(None),
@@ -591,7 +617,9 @@ fn main() {
             win_toggle_maximize,
             win_drag,
             win_hide,
-            quit_app
+            quit_app,
+            update_check,
+            update_install
         ])
         .setup(|app| {
             build_tray(app)?;

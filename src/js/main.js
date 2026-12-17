@@ -17,6 +17,7 @@ import {
   stopMetronome,
 } from './chrome.js';
 import { toggleScribbling, setScribbling, undoStroke, redoStroke, strokeUndoSeq, strokeRedoSeq } from './scribble.js';
+import { initUpdates } from './updates.js';
 import { stampAudioPaths, isStampPopoverOpen, closeStampPopover, removeOpenStamp } from './stamps.js';
 
 on('close-find', closeFind);
@@ -268,6 +269,7 @@ async function init() {
   await Promise.all([loadSettings(), loadRecent()]);
   syncAppearance();
   emit('settings-loaded');
+  initUpdates();
   refreshBindingHints();
   syncViewportSizeVars();
   startLaserLoop();

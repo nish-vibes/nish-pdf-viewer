@@ -114,6 +114,7 @@ export async function loadSettings() {
         metroSig: typeof s.metroSig === 'string' ? s.metroSig : '4/4',
         metroSigs: Array.isArray(s.metroSigs) ? s.metroSigs.filter((x) => typeof x === 'string').slice(0, 24) : [],
         clock: s.clock && typeof s.clock === 'object' ? s.clock : null,
+        autoUpdate: s.autoUpdate !== false,
         bindings: s.bindings || {},
       };
     }

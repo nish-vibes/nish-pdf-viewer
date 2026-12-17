@@ -35,7 +35,7 @@ export const S = {
   laserX: -200, laserY: -200, laserTrail: [],
   windowControlsHot: false, fullscreen: false,
 
-  settings: { candlelight: false, reduceContrast: false, candleIntensity: 1, mode: null, desk: 'follow', linkMode: 'pixels', bindings: {} },
+  settings: { candlelight: false, reduceContrast: false, candleIntensity: 1, mode: null, desk: 'follow', linkMode: 'pixels', autoUpdate: true, bindings: {} },
   recent: [],
 };
 

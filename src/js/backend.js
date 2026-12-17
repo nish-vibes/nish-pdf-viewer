@@ -7,6 +7,8 @@ const invoke = (cmd, args) => T.core.invoke(cmd, args);
 
 const native = {
   startupFiles: () => invoke('startup_files'),
+  updateCheck: () => invoke('update_check'),
+  updateInstall: () => invoke('update_install'),
   readFileBytes: async (path) => new Uint8Array(await invoke('read_file_bytes', { path })),
   readText: (path) => invoke('read_text', { path }),
   fileExists: (path) => invoke('file_exists', { path }),
