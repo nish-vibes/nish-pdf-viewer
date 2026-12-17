@@ -43,6 +43,7 @@ Windows doesn't let apps make themselves the default, so this one click is alway
 - **Window:** no title bar. Drag the top edge to move the window, double-click it to maximise. Minimise, full screen (F11) and close sit top right, level with the header. Escape closes whatever is open; then it leaves full screen, or minimises the window when windowed.
 - **Runs in the background:** Ctrl+Q, Ctrl+W and the close button hide the window and close the files, but the app keeps running in the notification area so the next PDF opens instantly. Right-click the tray icon → Quit to stop it completely.
 - **Metronome:** in the bottom-right corner.
+- **Automatic updates:** about 20 seconds after start and every 6 hours the app quietly looks for a newer release, downloads it and offers *Restart now*. Updates are signed. Turn it off with *Update automatically* at the bottom of the sidebar.
 
 ## Your notes live in the NiSH library
 
